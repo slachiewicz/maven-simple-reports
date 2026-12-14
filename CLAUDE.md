@@ -176,7 +176,7 @@ Approved, By you *and* Not approved — claiming a PR is unapproved on the
 strength of data never fetched is the same mistake.
 
 > **Trap, shipped and fixed twice.** `PrTable`'s "hide repos without PRs" test and
-> its row rendering MUST use the same predicate — `matchesFilters()`. When they
+> its row rendering must use the same predicate — `matchesFilters()`. When they
 > drifted, repos whose PRs were all filtered out stayed visible as a wall of
 > empty "no open PRs" headers while the box was ticked. Any new filter must go
 > into `matchesFilters()`, not into the row rendering alone.
