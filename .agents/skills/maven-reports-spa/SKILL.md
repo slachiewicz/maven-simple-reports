@@ -11,7 +11,7 @@ requests, one tab of stale branches. No server, no backend — the browser talks
 `api.github.com` directly, which is why almost every hard problem here is about
 rate limits and caching rather than UI.
 
-Read `CLAUDE.md` at the repo root for the architecture. This file covers what
+Read `AGENTS.md` at the repo root for the architecture. This file covers what
 that document can't: the mistakes that have actually been made in this codebase,
 and why the odd-looking code is the way it is.
 
