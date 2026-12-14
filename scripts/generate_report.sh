@@ -22,9 +22,9 @@ REPO_ROOT="$(cd -- "${SCRIPT_DIR}/.." >/dev/null 2>&1 && pwd)"
 
 mkdir -p "${REPO_ROOT}/public"
 
-# Build the Dependabot dashboard SPA (replaces the previous Python-generated
-# dependabot-prs.html — the SPA fetches data live from the GitHub REST API).
-echo "Building Dependabot dashboard SPA..."
+# Build the PR dashboard SPA (replaces the previous Python-generated
+# dependabot-prs.html; the SPA fetches data live from the GitHub GraphQL API).
+echo "Building PR dashboard SPA..."
 pushd "${REPO_ROOT}/web" >/dev/null
 npm ci
 npm run build

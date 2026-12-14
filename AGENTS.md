@@ -197,7 +197,3 @@ Writers fail open so the app keeps working, but they warn once per key via
 `reportQuotaFailure` instead of swallowing the error. That silence mattered
 once: when the quota filled, the archived-repo cache stopped sticking and every
 cycle paid an extra call per repo — doubling cost invisibly and permanently.
-
-## Integration with Parent Project
-
-Supporting project under the `maven-mcps` umbrella. See `../CLAUDE.md` for overall project structure. Unlike `mail-mcp/`, this is **not** an MCP server.

@@ -25,8 +25,7 @@ import the broken module.
 npm run typecheck && npm test && npm run build && npm run lint
 ```
 
-`npm run lint` must report **0 errors**. Three warnings about unused
-`eslint-disable` directives are pre-existing and fine.
+`npm run lint` must report **0 errors**.
 
 ## Traps
 
