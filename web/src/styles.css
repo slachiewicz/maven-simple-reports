@@ -588,3 +588,27 @@ footer {
   border: 1px solid currentColor;
   border-radius: 4px;
 }
+
+.tools {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: .65rem;
+  padding: .8rem 0;
+}
+.tools label { display: grid; gap: .2rem; font-size: .82rem; font-weight: 600; }
+.tools :is(select,input,button) {
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--fg);
+  font: 400 .86rem system-ui;
+  border-radius: 6px;
+  padding: 0 .55rem;
+  height: 2.2rem;
+  max-width: 16rem;
+}
+.tools button { background: var(--row-alt); cursor: pointer; }
+.tools button:hover { border-color: var(--muted); }
+.tools button:disabled { opacity: .6; cursor: default; }
+.repo-name { display: block; color: var(--muted); font-size: .8rem; }
+.pr-table-wrap { overflow-x: auto; }

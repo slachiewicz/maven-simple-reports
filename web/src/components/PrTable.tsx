@@ -108,6 +108,7 @@ function matchesFilters(
 }
 
 interface Props {
+  sortedRows?: PullRequestInfo[]
   allRepos: readonly string[]
   results: Record<string, PrResult>
   inFlight: string | null
@@ -118,6 +119,7 @@ interface Props {
 }
 
 export function PrTable({
+  sortedRows,
   allRepos,
   results,
   inFlight,
@@ -189,7 +191,7 @@ export function PrTable({
           Incomplete open PR results for {truncated.join(', ')}.
         </p>
       )}
-      <div className="pr-table-controls">
+      {!sortedRows && <div className="pr-table-controls">
         <label className="hide-empty">
           <input
             type="checkbox"
@@ -208,7 +210,7 @@ export function PrTable({
         <button type="button" onClick={() => setAll(true)}>
           Collapse all
         </button>
-      </div>
+      </div>}
       <table className="pr-table">
         <thead>
           <tr>
@@ -222,7 +224,9 @@ export function PrTable({
           </tr>
         </thead>
         <tbody>
-          {groups.map((group) => (
+          {sortedRows ? sortedRows.map(pr => (
+            <PrRow key={pr.url} pr={pr} showRepo />
+          )) : groups.map((group) => (
             <Fragment key={`org:${group.owner}`}>
               <OrgHeader
                 owner={group.owner}
@@ -382,10 +386,11 @@ function RepoMeta({ result, isInFlight, counts, prCount }: RepoMetaProps) {
   )
 }
 
-function PrRow({ pr }: { pr: PullRequestInfo }) {
+function PrRow({ pr, showRepo }: { pr: PullRequestInfo; showRepo?: boolean }) {
   return (
     <tr className="pr-row">
       <td className="pr-indent">
+        {showRepo && <strong className="repo-name">{pr.repo}</strong>}
         {pr.isDraft && <span className="pr-chip pr-chip-draft">Draft</span>}
         {pr.baseRef && <span className="pr-chip pr-chip-base">→ {pr.baseRef}</span>}
         {pr.title}
@@ -408,6 +413,7 @@ function PrRow({ pr }: { pr: PullRequestInfo }) {
       </td>
       <td className="nowrap" title={`Opened ${pr.createdAt}`}>
         {formatPrDate(pr.createdAt)}
+        {showRepo && <small className="repo-name">Updated {formatPrDate(pr.updatedAt)}</small>}
       </td>
       <td>
         <a href={pr.checksUrl} target="_blank" rel="noreferrer">

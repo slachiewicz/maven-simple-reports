@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { type CycleState, useSweep } from '../lib/useSweep'
 import { fetchRepoPrsGraphql } from '../lib/pullsGraphql'
 import {
@@ -30,8 +30,8 @@ import {
   writeReviewFilter,
 } from '../lib/cache'
 import type { AuthorFilter } from '../lib/authors'
-import { matchesAuthorFilter } from '../lib/authors'
-import { type DraftFilter, matchesDraftFilter } from '../lib/prFilters'
+import { builds, csv, days, defaults, matches, orderBy, readShared, shareLink, sorts, type Filters } from '../lib/triage'
+import { type DraftFilter } from '../lib/prFilters'
 import type { PrResult } from '../lib/types'
 import { PrTable } from '../components/PrTable'
 import { AuthorFilterControl } from '../components/AuthorFilter'
@@ -41,10 +41,8 @@ import {
   ASSIGNEE_ANY,
   ASSIGNEE_NONE,
   collectAssignees,
-  matchesAssigneeFilter,
 } from '../lib/assignees'
-import { type ReviewFilter, isApproved, isApprovedByViewer, matchesReviewFilter } from '../lib/reviews'
-import { hasReviewData } from '../lib/types'
+import { type ReviewFilter } from '../lib/reviews'
 
 // One GraphQL call per repo costs ~1-2 points against the 5 000/h budget, so
 // an hourly cycle over ~157 repos spends ~160-320 of it. The cadence is set by
@@ -77,10 +75,21 @@ interface Props {
 }
 
 export function PullRequestsView({ activeRepos, getToken, active }: Props) {
-  const [authorFilter, setAuthorFilterState] = useState<AuthorFilter>(() => readAuthorFilter())
-  const [draftFilter, setDraftFilterState] = useState<DraftFilter>(() => readDraftFilter())
-  const [assigneeFilter, setAssigneeFilterState] = useState<string>(() => readAssigneeFilter())
-  const [reviewFilter, setReviewFilterState] = useState<ReviewFilter>(() => readReviewFilter())
+  const [filters, setFilters] = useState<Filters>(() => {
+    const params = new URLSearchParams(location.search)
+    if (params.has('repos')) return readShared(params)
+    return { ...defaults, author: readAuthorFilter(), draft: readDraftFilter(),
+      assignee: readAssigneeFilter(), review: readReviewFilter() }
+  })
+  const { author: authorFilter, draft: draftFilter, review: reviewFilter, assignee: assigneeFilter } = filters
+  const update = (patch: Partial<Filters>) => {
+    setLink('')
+    setFilters(current => ({ ...current, ...patch }))
+    if (patch.author) writeAuthorFilter(patch.author)
+    if (patch.draft) writeDraftFilter(patch.draft)
+    if (patch.assignee) writeAssigneeFilter(patch.assignee)
+    if (patch.review) writeReviewFilter(patch.review)
+  }
 
   // Hydrate from any prior tab's persisted results so a freshly opened tab
   // shows data instantly (even before its own fetch completes). Also run the
@@ -119,55 +128,23 @@ export function PullRequestsView({ activeRepos, getToken, active }: Props) {
     [activeResults, activeRepoSet],
   )
 
-  // Each control's counts describe what selecting that option would actually
-  // yield, so they're computed with the OTHER filters already applied — author
-  // counts over PRs matching the current draft and assignee filters, and so on
-  // for each control in turn.
-  const authorCounts = useMemo(() => {
-    const counts: Record<AuthorFilter, number> = { all: 0, dependabot: 0, humans: 0 }
-    for (const pr of allPrs) {
-      if (!matchesDraftFilter(pr.isDraft, draftFilter)) continue
-      if (!matchesAssigneeFilter(pr, assigneeFilter)) continue
-      if (!matchesReviewFilter(pr, reviewFilter)) continue
-      counts.all++
-      if (pr.authorClass === 'dependabot') counts.dependabot++
-      else if (pr.authorClass === 'human') counts.humans++
-    }
-    return counts
-  }, [allPrs, draftFilter, assigneeFilter, reviewFilter])
-
-  const draftCounts = useMemo(() => {
-    const counts: Record<DraftFilter, number> = { all: 0, ready: 0, draft: 0 }
-    for (const pr of allPrs) {
-      if (!matchesAuthorFilter(pr.authorClass, authorFilter)) continue
-      if (!matchesAssigneeFilter(pr, assigneeFilter)) continue
-      if (!matchesReviewFilter(pr, reviewFilter)) continue
-      counts.all++
-      if (pr.isDraft) counts.draft++
-      else counts.ready++
-    }
-    return counts
-  }, [allPrs, authorFilter, assigneeFilter, reviewFilter])
-
-  const reviewCounts = useMemo(() => {
-    const counts: Record<ReviewFilter, number> = { all: 0, approved: 0, mine: 0, unapproved: 0 }
-    for (const pr of allPrs) {
-      if (!matchesAuthorFilter(pr.authorClass, authorFilter)) continue
-      if (!matchesDraftFilter(pr.isDraft, draftFilter)) continue
-      if (!matchesAssigneeFilter(pr, assigneeFilter)) continue
-      counts.all++
-      // A row cached before the column existed is unknown, so it counts under
-      // All and nowhere else — the same rule matchesReviewFilter applies.
-      if (!hasReviewData(pr)) continue
-      if (isApproved(pr)) {
-        counts.approved++
-        if (isApprovedByViewer(pr)) counts.mine++
-      } else {
-        counts.unapproved++
-      }
-    }
-    return counts
-  }, [allPrs, authorFilter, draftFilter, assigneeFilter])
+  const [now, setNow] = useState(Date.now)
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 60_000)
+    return () => clearInterval(timer)
+  }, [])
+  const count = (patch: Partial<Filters>) => {
+    const candidate = { ...filters, ...patch }
+    return allPrs.filter(pr => matches(pr, candidate, now)).length
+  }
+  const authorCounts: Record<AuthorFilter, number> = {
+    all: count({ author: 'all' }), humans: count({ author: 'humans' }), dependabot: count({ author: 'dependabot' }),
+  }
+  const results = Object.fromEntries(Object.entries(activeResults)
+    .filter(([repo]) => activeRepoSet.has(repo))
+    .map(([repo, result]) => [repo, { ...result, prs: result.prs.filter(pr => matches(pr, filters, now)) }]))
+  const rows = Object.values(results).flatMap(r => r.prs).sort(orderBy(filters.sort))
+  const bases = [...new Set([...allPrs.map(pr => pr.baseRef), filters.base].filter(Boolean))].sort()
 
   // The dropdown lists everyone seen so far, plus the stored value even when
   // the cycle has not yet reached a repo that mentions them — otherwise a
@@ -184,56 +161,76 @@ export function PullRequestsView({ activeRepos, getToken, active }: Props) {
     return logins
   }, [activeResults, assigneeFilter])
 
-  const setAuthorFilter = (next: AuthorFilter) => {
-    setAuthorFilterState(next)
-    writeAuthorFilter(next)
+  const [link, setLink] = useState('')
+  const share = async () => {
+    const url = shareLink(filters, activeRepos, false)
+    try {
+      await navigator.clipboard.writeText(url)
+      setLink('Copied')
+    } catch {
+      setLink(url)
+    }
   }
-
-  const setDraftFilter = (next: DraftFilter) => {
-    setDraftFilterState(next)
-    writeDraftFilter(next)
+  const download = () => {
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(new Blob([csv(rows)], { type: 'text/csv;charset=utf-8' }))
+    a.download = 'maven-pull-requests.csv'
+    a.click()
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000)
   }
-
-  const setAssigneeFilter = (next: string) => {
-    setAssigneeFilterState(next)
-    writeAssigneeFilter(next)
-  }
-
-  const setReviewFilter = (next: ReviewFilter) => {
-    setReviewFilterState(next)
-    writeReviewFilter(next)
-  }
-
-  const visibleResults = useMemo(
-    () => Object.values(activeResults).filter((r) => activeRepoSet.has(r.repo)),
-    [activeResults, activeRepoSet],
-  )
 
   const remaining = sweep.pending.length
   const fetched = Math.max(0, activeRepos.length - remaining)
 
   return (
     <>
+      <div className="tools">
+        <label>Search<input type="search" placeholder="Title or @author" value={filters.q}
+          onChange={e => update({ q: e.target.value })} /></label>
+        <label>Build<select value={filters.build} onChange={e => update({ build: e.target.value })}>
+          <option value="">All checks</option>
+          {builds.map(b => <option key={b} value={b}>{b[0] + b.slice(1).toLowerCase()}</option>)}
+        </select></label>
+        <label>Target<select value={filters.base} onChange={e => update({ base: e.target.value })}>
+          <option value="">All branches</option>
+          {bases.map(b => <option key={b}>{b}</option>)}
+        </select></label>
+        {(['age', 'idle'] as const).map(key => (
+          <label key={key}>{key === 'age' ? 'Open for' : 'Inactive for'}
+            <select value={filters[key]} onChange={e => update({ [key]: e.target.value })}>
+              <option value="">Any duration</option>
+              {days.map(d => <option key={d} value={d}>{d}+ days</option>)}
+            </select>
+          </label>
+        ))}
+        <label>Sort<select value={filters.sort} onChange={e => update({ sort: e.target.value as Filters['sort'] })}>
+          {Object.entries(sorts).map(([key, title]) => <option key={key} value={key}>{title}</option>)}
+        </select></label>
+        <button onClick={() => update(defaults)}>Reset PR filters</button>
+        <button onClick={share}>{link === 'Copied' ? 'Link copied' : 'Copy link'}</button>
+        <button disabled={!rows.length} onClick={download}>Export CSV</button>
+        {link && link !== 'Copied' && <input readOnly aria-label="Share link" value={link} onFocus={e => e.target.select()} />}
+      </div>
       <AuthorFilterControl
         value={authorFilter}
-        onChange={setAuthorFilter}
+        onChange={author => update({ author })}
         counts={authorCounts}
       />
       <SegmentedControl
         value={draftFilter}
-        onChange={setDraftFilter}
+        onChange={draft => update({ draft })}
         ariaLabel="Filter pull requests by draft status"
-        options={DRAFT_OPTIONS.map((opt) => ({ ...opt, count: draftCounts[opt.key] }))}
+        options={DRAFT_OPTIONS.map((opt) => ({ ...opt, count: count({ draft: opt.key }) }))}
       />
       <SegmentedControl
         value={reviewFilter}
-        onChange={setReviewFilter}
+        onChange={review => update({ review })}
         ariaLabel="Filter pull requests by review state"
-        options={REVIEW_OPTIONS.map((opt) => ({ ...opt, count: reviewCounts[opt.key] }))}
+        options={REVIEW_OPTIONS.map((opt) => ({ ...opt, count: count({ review: opt.key }) }))}
       />
       <label className="assignee-filter">
         Assignee{' '}
-        <select value={assigneeFilter} onChange={(e) => setAssigneeFilter(e.target.value)}>
+        <select value={assigneeFilter} onChange={(e) => update({ assignee: e.target.value })}>
           <option value={ASSIGNEE_ALL}>All</option>
           <option value={ASSIGNEE_ANY}>Assigned</option>
           <option value={ASSIGNEE_NONE}>Unassigned</option>
@@ -250,7 +247,7 @@ export function PullRequestsView({ activeRepos, getToken, active }: Props) {
         <span className="meta-sep">·</span>
         <span className="muted">
           {authorCounts[authorFilter]} open PR{authorCounts[authorFilter] === 1 ? '' : 's'} across{' '}
-          {visibleResults.filter((r) => r.prs.length > 0).length} repos
+          {Object.values(results).filter((r) => r.prs.length > 0).length} repos
         </span>
         <span className="meta-sep grow">·</span>
         <button
@@ -265,7 +262,8 @@ export function PullRequestsView({ activeRepos, getToken, active }: Props) {
 
       <PrTable
         allRepos={activeRepos}
-        results={activeResults}
+        results={results}
+        sortedRows={filters.sort === 'grouped' ? undefined : rows}
         inFlight={sweep.cycle.inFlight}
         authorFilter={authorFilter}
         draftFilter={draftFilter}

@@ -50,6 +50,16 @@ function readViewFromUrl(): ViewKey {
   return raw === 'branches' ? 'branches' : 'prs'
 }
 
+function initialFilter() {
+  const shared = new URLSearchParams(location.search).get('repos')
+  if (shared === null) return readFilter()
+  if (shared === '*') return ''
+  const names = new Set(shared.split(','))
+  const repos = ALL_REPOS.filter(repo => names.has(repo))
+  if (repos.length === ALL_REPOS.length) return ''
+  return '^(?:' + repos.map(name => name.replaceAll('.', '\\.')).join('|') + ')$'
+}
+
 function applyFilter(pattern: string): { repos: string[]; invalid: boolean } {
   const trimmed = pattern.trim()
   if (!trimmed) return { repos: [...ALL_REPOS], invalid: false }
@@ -62,7 +72,7 @@ function applyFilter(pattern: string): { repos: string[]; invalid: boolean } {
 }
 
 export function App() {
-  const [filter, setFilter] = useState<string>(() => readFilter())
+  const [filter, setFilter] = useState<string>(initialFilter)
   const [token, setToken] = useState<string>(() => readToken())
   const [tokenPersist, setTokenPersist] = useState<boolean>(() => readTokenPersist())
   const [oauth, setOauth] = useState<StoredOauthTokens | null>(() =>
