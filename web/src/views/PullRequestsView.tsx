@@ -30,7 +30,7 @@ import {
   writeReviewFilter,
 } from '../lib/cache'
 import type { AuthorFilter } from '../lib/authors'
-import { builds, csv, days, defaults, matches, orderBy, readShared, shareLink, sorts, type Filters } from '../lib/triage'
+import { builds, csv, days, defaults, inQueue, queues, type Queue, matches, orderBy, readShared, shareLink, sorts, type Filters } from '../lib/triage'
 import { type DraftFilter } from '../lib/prFilters'
 import type { PrResult } from '../lib/types'
 import { PrTable } from '../components/PrTable'
@@ -67,6 +67,7 @@ const REVIEW_OPTIONS: Array<{ key: ReviewFilter; label: string }> = [
 ]
 
 interface Props {
+  overview: boolean
   activeRepos: readonly string[]
   getToken: () => Promise<string | undefined>
   /** False while the branches tab is showing: the view stays mounted, keeping
@@ -74,7 +75,7 @@ interface Props {
   active: boolean
 }
 
-export function PullRequestsView({ activeRepos, getToken, active }: Props) {
+export function PullRequestsView({ overview, activeRepos, getToken, active }: Props) {
   const [filters, setFilters] = useState<Filters>(() => {
     const params = new URLSearchParams(location.search)
     if (params.has('repos')) return readShared(params)
@@ -163,7 +164,7 @@ export function PullRequestsView({ activeRepos, getToken, active }: Props) {
 
   const [link, setLink] = useState('')
   const share = async () => {
-    const url = shareLink(filters, activeRepos, false)
+    const url = shareLink(filters, activeRepos, overview)
     try {
       await navigator.clipboard.writeText(url)
       setLink('Copied')
@@ -184,7 +185,27 @@ export function PullRequestsView({ activeRepos, getToken, active }: Props) {
 
   return (
     <>
+      {overview && <section className="overview">
+        <h2>Review queues</h2>
+        <p>Counts cover the selected repositories. Choose a queue to reset PR filters and see its rows.</p>
+        <div className="queues">
+          {(Object.keys(queues) as Queue[]).map(key => (
+            <button key={key} aria-pressed={filters.queue === key}
+              onClick={() => update({ ...defaults, queue: key, sort: 'oldest' })}>
+              <strong>{allPrs.filter(pr => inQueue(pr, key, now)).length}</strong>
+              {queues[key]}
+            </button>
+          ))}
+        </div>
+        <p>Ready candidates need approval, successful checks, no outstanding reviews and a clean GitHub merge state.
+          Confirm repository rules on GitHub. Personal requests cover direct invitations. Updates compare the reviewed commit with the current head.</p>
+        <p>{remaining} repositories pending · {Object.values(results).filter(r => r.error || r.truncated).length} incomplete or failed.
+          Counts may include cached results during refresh. Personal queues and ready candidates require fresh responses.</p>
+      </section>}
       <div className="tools">
+        <label>Queue<select value={filters.queue} onChange={e => update({ queue: e.target.value as Queue })}>
+          {Object.entries(queues).map(([key, title]) => <option value={key} key={key}>{title}</option>)}
+        </select></label>
         <label>Search<input type="search" placeholder="Title or @author" value={filters.q}
           onChange={e => update({ q: e.target.value })} /></label>
         <label>Build<select value={filters.build} onChange={e => update({ build: e.target.value })}>
@@ -260,6 +281,7 @@ export function PullRequestsView({ activeRepos, getToken, active }: Props) {
         </button>
       </section>
 
+      {!rows.length && !remaining && <p role="status">No matching pull requests in the available results.</p>}
       <PrTable
         allRepos={activeRepos}
         results={results}

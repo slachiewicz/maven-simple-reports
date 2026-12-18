@@ -40,3 +40,21 @@ describe('PR triage', () => {
     expect(csv([failed])).toContain(`"'=1,""unsafe"""`)
   })
 })
+
+it('requires a clean, confirmed state and excludes cached approvals from readiness', () => {
+  const clean = { ...pr, mergeable: 'MERGEABLE', mergeState: 'CLEAN', outstandingReviews: 0 }
+  const ready = { ...defaults, queue: 'ready' as const }
+  expect(matches(clean, ready, now)).toBe(false)
+  const fresh = { ...clean, viewerReviewState: 'NONE' as const }
+  expect(matches(fresh, ready, now)).toBe(true)
+  expect(matches({ ...fresh, isDraft: true }, ready, now)).toBe(false)
+  expect(matches({ ...fresh, mergeable: 'UNKNOWN' }, ready, now)).toBe(false)
+  expect(matches({ ...fresh, outstandingReviews: 1 }, ready, now)).toBe(false)
+})
+
+it('compares reviewed commits rather than comment timestamps', () => {
+  const f = { ...defaults, queue: 'updated' as const }
+  const reviewed = { ...pr, viewerReviewedSha: 'a', viewerReviewState: 'COMMENTED' as const }
+  expect(matches(reviewed, f, now)).toBe(true)
+  expect(matches({ ...reviewed, headSha: 'a' }, f, now)).toBe(false)
+})

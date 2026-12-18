@@ -88,6 +88,11 @@ export interface PullRequestInfo {
   reviewDecision?: ReviewDecision
   /** See `reviewDecision` for why this is optional. */
   viewerReviewState?: ViewerReviewState
+  viewerRequested?: boolean
+  viewerReviewedSha?: string
+  mergeable?: string
+  mergeState?: string
+  outstandingReviews?: number
 }
 
 /**

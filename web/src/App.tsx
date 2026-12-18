@@ -43,11 +43,11 @@ import { SignInPrompt } from './components/SignInPrompt'
 import { PullRequestsView } from './views/PullRequestsView'
 import { BranchesView } from './views/BranchesView'
 
-export type ViewKey = 'prs' | 'branches'
+export type ViewKey = 'overview' | 'prs' | 'branches'
 
 function readViewFromUrl(): ViewKey {
   const raw = new URLSearchParams(window.location.search).get('view')
-  return raw === 'branches' ? 'branches' : 'prs'
+  return raw === 'branches' || raw === 'overview' ? raw : 'prs'
 }
 
 function initialFilter() {
@@ -232,6 +232,9 @@ export function App() {
       </section>
 
       <nav className="tabs" role="tablist">
+        <button type="button" role="tab" aria-selected={view === 'overview'}
+          className={view === 'overview' ? 'tab-btn tab-btn-active' : 'tab-btn'}
+          onClick={() => setView('overview')}>Overview</button>
         <button
           type="button"
           role="tab"
@@ -263,12 +266,13 @@ export function App() {
           // loop keeps its queue and resumes where it stopped. Only the visible
           // tab sweeps: the two share one 5 000 points/h budget.
           <>
-            <div hidden={view !== 'prs'}>
+            <div hidden={view === 'branches'}>
               <PullRequestsView
                 activeRepos={activeRepos}
                 getToken={acquireToken}
                 key={tokenEpoch}
-                active={view === 'prs'}
+                overview={view === 'overview'}
+                active={view !== 'branches'}
               />
             </div>
             <div hidden={view !== 'branches'}>

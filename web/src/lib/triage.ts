@@ -26,7 +26,35 @@ export const sorts = {
   recent: 'Recently updated', quiet: 'Least recently updated', author: 'Author', build: 'Failures first',
 }
 
+export const queues = {
+  all: 'All open PRs', ready: 'Ready to merge', failing: 'Failing builds',
+  changes: 'Changes requested', waiting: 'Awaiting review', conflicts: 'Merge conflicts',
+  requested: 'My review requests', updated: 'Updated since my review', inactive: 'Inactive 30+ days',
+  unknown: 'Merge status unknown',
+}
+export type Queue = keyof typeof queues
+
+export function inQueue(pr: PR, queue: Queue, now: number) {
+  switch (queue) {
+    case 'all': return true
+    case 'ready': return !pr.isDraft && pr.reviewDecision === 'APPROVED' &&
+      pr.buildState === 'SUCCESS' && pr.mergeable === 'MERGEABLE' && pr.mergeState === 'CLEAN' &&
+      pr.outstandingReviews === 0 && pr.viewerReviewState !== undefined
+    case 'failing': return pr.buildState === 'FAILURE'
+    case 'changes': return pr.reviewDecision === 'CHANGES_REQUESTED'
+    case 'waiting': return !pr.isDraft && (pr.reviewDecision === 'REVIEW_REQUIRED' ||
+      pr.reviewDecision === 'NONE' || !!pr.outstandingReviews)
+    case 'conflicts': return pr.mergeable === 'CONFLICTING' || pr.mergeState === 'DIRTY'
+    case 'requested': return !!pr.viewerRequested
+    case 'updated': return !!pr.viewerReviewedSha && pr.viewerReviewedSha !== pr.headSha &&
+      pr.viewerReviewState !== 'PENDING' && pr.viewerReviewState !== 'DISMISSED'
+    case 'inactive': return now - Date.parse(pr.updatedAt) >= 30 * day
+    case 'unknown': return !pr.mergeable || pr.mergeable === 'UNKNOWN' || pr.mergeState === 'UNKNOWN'
+  }
+}
+
 export interface Filters {
+  queue: Queue
   author: AuthorFilter
   draft: DraftFilter
   review: ReviewFilter
@@ -40,7 +68,7 @@ export interface Filters {
 }
 
 export const defaults: Filters = {
-  author: 'all', draft: 'all', review: 'all', assignee: 'all',
+  queue: 'all', author: 'all', draft: 'all', review: 'all', assignee: 'all',
   q: '', base: '', build: '', age: '', idle: '', sort: 'grouped',
 }
 
@@ -50,7 +78,7 @@ export const days = ['7', '14', '30', '60', '90', '180', '365']
 export function readShared(params: URLSearchParams): Filters {
   const result = { ...defaults }
   const allowed: Partial<Record<keyof Filters, string[]>> = {
-    author: ['dependabot', 'humans'], draft: ['draft', 'ready'],
+    queue: Object.keys(queues), author: ['dependabot', 'humans'], draft: ['draft', 'ready'],
     review: ['mine', 'approved', 'unapproved'], sort: Object.keys(sorts),
     build: builds, age: days, idle: days,
   }
@@ -75,7 +103,7 @@ const day = 86_400_000
 
 export function matches(pr: PR, f: Filters, now: number) {
   const term = f.q.trim().toLowerCase()
-  return matchesAuthorFilter(pr.authorClass, f.author) &&
+  return inQueue(pr, f.queue, now) && matchesAuthorFilter(pr.authorClass, f.author) &&
     matchesDraftFilter(pr.isDraft, f.draft) &&
     matchesReviewFilter(pr, f.review) &&
     matchesAssigneeFilter(pr, f.assignee) &&

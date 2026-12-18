@@ -391,6 +391,8 @@ function PrRow({ pr, showRepo }: { pr: PullRequestInfo; showRepo?: boolean }) {
     <tr className="pr-row">
       <td className="pr-indent">
         {showRepo && <strong className="repo-name">{pr.repo}</strong>}
+        {pr.mergeable === 'CONFLICTING' && <span className="pr-chip conflict">Conflict</span>}
+        {pr.viewerRequested && <span className="pr-chip">Review requested</span>}
         {pr.isDraft && <span className="pr-chip pr-chip-draft">Draft</span>}
         {pr.baseRef && <span className="pr-chip pr-chip-base">→ {pr.baseRef}</span>}
         {pr.title}

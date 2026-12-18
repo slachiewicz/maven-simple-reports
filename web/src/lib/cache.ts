@@ -249,7 +249,7 @@ export function writeOauth<T>(tokens: T | null, persist: boolean): void {
 
 // Viewer approvals are session-specific. Also strip them from older cache entries.
 function publicPrField(key: string, value: unknown): unknown {
-  return key === 'viewerReviewState' ? undefined : value
+  return key.startsWith('viewer') ? undefined : value
 }
 
 export function writeResult<T>(repo: string, value: T): void {

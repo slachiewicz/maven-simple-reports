@@ -27,10 +27,11 @@ import type {
   ViewerReviewState,
 } from './types'
 
-const PR_PAGE_SIZE = 100
+const PR_PAGE_SIZE = 25
 
 const PR_QUERY = `
 query($owner:String!, $repo:String!, $after:String) {
+  viewer { login }
   repository(owner:$owner, name:$repo) {
     isArchived
     pullRequests(states:OPEN, first:${PR_PAGE_SIZE}, after:$after) {
@@ -41,7 +42,9 @@ query($owner:String!, $repo:String!, $after:String) {
         baseRefName headRefOid
         author { login __typename }
         reviewDecision
-        viewerLatestReview { state }
+        mergeable mergeStateStatus
+        viewerLatestReview { state commit { oid } }
+        reviewRequests(first:100) { totalCount nodes { requestedReviewer { ... on User { login } } } }
         assignees(first:10) { nodes { login avatarUrl url } }
         commits(last:1) { nodes { commit { statusCheckRollup { state } } } }
       }
@@ -61,12 +64,16 @@ interface PrNode {
   headRefOid: string
   author: { login: string; __typename: string } | null
   reviewDecision?: string | null
-  viewerLatestReview?: { state: string } | null
+  mergeable?: string
+  mergeStateStatus?: string
+  viewerLatestReview?: { state: string; commit?: { oid: string } | null } | null
+  reviewRequests?: { totalCount: number; nodes: Array<{ requestedReviewer?: { login?: string } | null }> }
   assignees?: { nodes: Array<{ login: string; avatarUrl: string; url: string }> }
   commits: { nodes: Array<{ commit: { statusCheckRollup: { state: string } | null } }> }
 }
 
 interface PrsResponse {
+  viewer?: { login: string }
   repository: {
     isArchived: boolean
     pullRequests: {
@@ -217,6 +224,13 @@ export async function fetchRepoPrsGraphql(
         buildStateFetchedAt: rollup ? Date.now() : null,
         // Always set, never left undefined — see the assignees note below.
         reviewDecision: mapReviewDecision(n.reviewDecision),
+        mergeable: n.mergeable,
+        mergeState: n.mergeStateStatus,
+        outstandingReviews: n.reviewRequests?.totalCount,
+        viewerRequested: !!data.viewer && n.reviewRequests?.nodes.some(
+          request => request.requestedReviewer?.login === data.viewer?.login,
+        ),
+        viewerReviewedSha: n.viewerLatestReview?.commit?.oid,
         viewerReviewState: mapViewerReviewState(n.viewerLatestReview?.state),
         // Always set, never left undefined: an empty array is "nobody is
         // assigned", while undefined is reserved for cache entries written
