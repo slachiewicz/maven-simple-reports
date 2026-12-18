@@ -41,7 +41,7 @@ import re
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 
-from registry_lib import gh, load_registry, save_registry, now_iso
+from registry_lib import update_observation, probe, load_registry, save_registry, now_iso
 
 # A workflow is a Maven workflow if its file invokes mvn/mvnw or sets up Java.
 MAVEN_CMD = re.compile(r'\bmvnw?\b|actions/setup-java', re.I)
@@ -50,7 +50,11 @@ DECISIVE = {'SUCCESS', 'FAILURE', 'STARTUP_FAILURE', 'TIMED_OUT',
             'ACTION_REQUIRED'}
 
 
-def build_status(f):
+def build_status(entry):
+    return update_observation(entry, _build_status)
+
+
+def _build_status(f):
     f['build'] = 'NONE'
     f['build_url'] = ''
     f.pop('build_workflow', None)
@@ -59,13 +63,13 @@ def build_status(f):
         f['build'] = 'NONE'
         return f
     full = f.get('current_full_name') or f['repo']
-    st, meta = gh(f"repos/{full}")
+    st, meta = probe(f"repos/{full}")
     if st != 'ok':
         f['build'] = 'NONE'
         return f
     branch = meta.get('default_branch', 'main')
 
-    st, wfs = gh(f"repos/{full}/actions/workflows?per_page=50")
+    st, wfs = probe(f"repos/{full}/actions/workflows?per_page=50")
     if st != 'ok' or not wfs.get('workflows'):
         return f
     maven_wfs = []
@@ -74,14 +78,14 @@ def build_status(f):
         # dynamic/... workflows (Dependabot updates, pages) have no file
         if not path.startswith('.github/workflows/'):
             continue
-        s, content = gh(f"repos/{full}/contents/{path}", raw=True)
+        s, content = probe(f"repos/{full}/contents/{path}", raw=True)
         if s == 'ok' and content and MAVEN_CMD.search(content):
             maven_wfs.append(wf)
 
     # latest completed default-branch run per Maven workflow
     latest = []
     for wf in maven_wfs:
-        s, runs = gh(f"repos/{full}/actions/workflows/{wf['id']}/runs"
+        s, runs = probe(f"repos/{full}/actions/workflows/{wf['id']}/runs"
                      f"?branch={branch}&status=completed&per_page=1")
         if s != 'ok' or not runs.get('workflow_runs'):
             continue

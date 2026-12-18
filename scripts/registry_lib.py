@@ -117,6 +117,30 @@ def gh(endpoint, raw=False, method='GET', params=None):
     return 'error', 'rate-limit-giveup'
 
 
+class IncompleteProbe(Exception):
+    """The API could not establish whether the signal exists."""
+
+
+def probe(endpoint, raw=False):
+    status, payload = gh(endpoint, raw=raw)
+    if status == 'error':
+        raise IncompleteProbe(endpoint)
+    return status, payload
+
+
+def update_observation(entry, check):
+    """Keep the previous observation and timestamp if any API request fails."""
+    try:
+        result = check(entry.copy())
+    except IncompleteProbe:
+        print(f"{entry['repo']}: incomplete {check.__name__} probe, keeping previous data",
+              file=sys.stderr)
+        return entry
+    entry.clear()
+    entry.update(result)
+    return entry
+
+
 def load_registry(path):
     """Load the registry, wrapping a legacy bare list into schema 1."""
     path = Path(path)

@@ -30,6 +30,9 @@ OUT = Path(sys.argv[2] if len(sys.argv) > 2 else "public/maven4-adoption.html")
 _raw = json.loads(IN.read_text())
 # schema 1 registry object, or the legacy bare list
 FINAL = _raw['repos'] if isinstance(_raw, dict) else _raw
+if not isinstance(FINAL, list) or not FINAL:
+    raise SystemExit('Refusing to publish an empty or malformed Maven 4 registry')
+updated = _raw.get('updated') if isinstance(_raw, dict) else None
 recon = _raw.get('reconciliation') if isinstance(_raw, dict) else None
 def esc(x): return html.escape(str(x if x is not None else ''))
 
@@ -71,14 +74,26 @@ def checks(cls, counter, order=None):
                    f"{esc(k)} <span class=ct>{counter[k]}</span></label>")
     return "".join(out)
 
-now = datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%d %H:%M UTC')
+now = datetime.datetime.now(datetime.timezone.utc)
+try:
+    snapshot = datetime.datetime.fromisoformat(str(updated).replace('Z', '+00:00'))
+    if snapshot.tzinfo is None:
+        raise ValueError('Missing time zone')
+    snapshot_ms = int(snapshot.timestamp() * 1000)
+    stale = now - snapshot > datetime.timedelta(hours=48)
+    stamp = snapshot.astimezone(datetime.timezone.utc).strftime('%Y-%m-%d %H:%M UTC')
+except ValueError:
+    stale = True
+    stamp = 'unknown'
+    snapshot_ms = 'NaN'
 
 rows = []
 for f in sorted(FINAL, key=lambda x: (x.get('live_signal') is None, -int(x.get('stars') or 0))):
     bcol = BC.get(f['_build'], '#888')
     btitle = f" title=\"{esc(f.get('build_workflow'))}\"" if f.get('build_workflow') else ''
-    build_cell = (f"<a href='{esc(f.get('build_url'))}' target=_blank rel=noreferrer style='color:{bcol}'{btitle}>{esc(f['_build'])}</a>"
-                  if f.get('build_url') else f"<span style='color:{bcol}'{btitle}>{esc(f['_build'])}</span>")
+    build_url = f.get('build_url') or ''
+    build_cell = (f"<a href='{esc(build_url)}' target=_blank rel=noreferrer style='color:{bcol}'{btitle}>{esc(f['_build'])}</a>"
+                  if build_url.startswith('https://github.com/') else f"<span style='color:{bcol}'{btitle}>{esc(f['_build'])}</span>")
     src = f.get('source') or ''
     srctag = 'root' if src == 'root' else ('nested' if src.startswith('nested') else '')
     dark = ''
@@ -172,7 +187,13 @@ doc = f"""<!doctype html><meta charset=utf-8>
  }}
 </style>
 <h1>Maven 4 Adoption — Registry</h1>
-<p class=sub>Generated {now}</p>
+<p>Registry updated <strong>{stamp}</strong></p>
+<p id=freshness role=status {'hidden' if not stale else ''}>Registry data is over 48 hours old or its age is unknown.</p>
+<script>
+  const updated = {snapshot_ms};
+  document.getElementById('freshness').hidden = Date.now() - updated <= 48 * 3600000;
+</script>
+<p class=sub>Page generated {now:%Y-%m-%d %H:%M UTC}</p>
 <nav id=topnav><span class=lbl>Jump to:</span><a href=#summary>Summary</a><a href=#statistics>Statistics</a><a href=#projects><b>Projects</b></a></nav>
 <nav id=toc aria-label="Contents">
  <a href=#summary>Summary</a>

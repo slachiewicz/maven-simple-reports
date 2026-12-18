@@ -37,18 +37,18 @@ import argparse
 import sys
 from concurrent.futures import ThreadPoolExecutor
 
-from registry_lib import (gh, load_registry, save_registry, today, now_iso,
+from registry_lib import (IncompleteProbe, update_observation, probe, load_registry, save_registry, today, now_iso,
                           clean_version, VER_RE, POM_RE)
 
 
 def probe_root(full):
     """Root pom.xml / root wrapper. Returns (signal, version, source)."""
-    st, content = gh(f'repos/{full}/contents/pom.xml', raw=True)
+    st, content = probe(f'repos/{full}/contents/pom.xml', raw=True)
     if st == 'ok' and content:
         m = POM_RE.search(content)
         if m and m.group(1) == '4.1.0':
             return 'POM 4.1.0', '4.1.0 (POM model)', 'root'
-    st, content = gh(f'repos/{full}/contents/.mvn/wrapper/maven-wrapper.properties',
+    st, content = probe(f'repos/{full}/contents/.mvn/wrapper/maven-wrapper.properties',
                      raw=True)
     if st == 'ok' and content:
         m = VER_RE.search(content)
@@ -59,28 +59,28 @@ def probe_root(full):
 
 def probe_nested(full, default_branch):
     """Git-tree walk below the root. Returns (signal, version, source)."""
-    st, tree = gh(f'repos/{full}/git/trees/{default_branch}?recursive=1')
-    if st != 'ok' or 'tree' not in tree:
-        return None, None, None
+    st, tree = probe(f'repos/{full}/git/trees/{default_branch}?recursive=1')
+    if st != 'ok' or 'tree' not in tree or tree.get('truncated'):
+        raise IncompleteProbe(full)
     paths = [t['path'] for t in tree['tree'] if t.get('type') == 'blob']
     wrappers = [p for p in paths if p.endswith('maven-wrapper.properties')][:6]
     poms = [p for p in paths if p.endswith('pom.xml')][:10]
     flows = [p for p in paths if p.startswith('.github/workflows/')
              and p.endswith(('.yml', '.yaml'))][:6]
     for p in wrappers:
-        s, c = gh(f'repos/{full}/contents/{p}', raw=True)
+        s, c = probe(f'repos/{full}/contents/{p}', raw=True)
         if s == 'ok' and c:
             m = VER_RE.search(c)
             if m:
                 return 'Wrapper', clean_version(m.group(1)), f'nested:{p}'
     for p in poms:
-        s, c = gh(f'repos/{full}/contents/{p}', raw=True)
+        s, c = probe(f'repos/{full}/contents/{p}', raw=True)
         if s == 'ok' and c:
             m = POM_RE.search(c)
             if m and m.group(1) == '4.1.0':
                 return 'POM 4.1.0', '4.1.0 (POM model)', f'nested:{p}'
     for p in flows:
-        s, c = gh(f'repos/{full}/contents/{p}', raw=True)
+        s, c = probe(f'repos/{full}/contents/{p}', raw=True)
         if s == 'ok' and c and 'apache-maven-4' in c:
             m = VER_RE.search(c)
             return ('GH Action', clean_version(m.group(1)) if m else '',
@@ -89,8 +89,12 @@ def probe_nested(full, default_branch):
 
 
 def examine(entry):
+    return update_observation(entry, _examine)
+
+
+def _examine(entry):
     name = entry['repo']
-    st, meta = gh(f'repos/{name}')
+    st, meta = probe(f'repos/{name}')
     entry['last_checked'] = now_iso()
     if st == '404':
         if entry.get('state') != 'gone':
@@ -99,8 +103,6 @@ def examine(entry):
         entry['live_signal'] = None
         entry['live_version'] = None
         return entry
-    if st != 'ok':
-        return entry  # transient error: keep previous knowledge
     entry.pop('gone_since', None)
     full = meta.get('full_name', name)
     entry['current_full_name'] = full

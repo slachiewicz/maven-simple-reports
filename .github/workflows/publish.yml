@@ -1,26 +1,14 @@
 name: Publish
 
-# Site build/deploy pipeline:
-#
-#   trigger             | SPA build          | deploy target
-#   ----                | ---------          | -------------
-#   push main           | cached (iff web/)  | GitHub Pages
-#   push branch         | cached (iff web/)  | none (build + test only)
-#   pull_request        | cached (iff web/)  | none (build + test only)
-#   workflow_dispatch   | cached             | Pages, on main only
-#
-# The build-spa job always runs but restores web/dist from the Actions
-# cache (key = hash of web/**); it only rebuilds on a cache miss (web/
-# changed, or the cache was evicted). The Maven 4 adoption report is
-# rendered from the registry on the data branch, which the Maven 4
-# Registry workflow (registry.yml) keeps fresh — that workflow dispatches
-# this one after each data change, so no cron is needed here.
-
+# The fork reads the public upstream registry daily. Builds always use the
+# current OAuth client ID. Only npm downloads are cached.
 on:
   push:
     branches: ['**']
   pull_request:
   workflow_dispatch:
+  schedule:
+    - cron: '37 14 * * *'
 
 permissions:
   contents: read
@@ -39,6 +27,7 @@ concurrency:
 
 jobs:
   test-spa:
+    if: github.event_name != 'schedule' || github.repository == 'slachiewicz/maven-simple-reports'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -50,6 +39,9 @@ jobs:
           node-version: '22'
           cache: 'npm'
           cache-dependency-path: web/package-lock.json
+
+      - name: Test registry handling
+        run: python3 -m unittest discover -s scripts
 
       - name: Run lint and tests
         working-directory: ./web
@@ -67,21 +59,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
-      # web/dist is a pure function of the web/ sources, so cache it keyed
-      # by their content hash. A hit restores the built SPA in seconds and
-      # the Node build below is skipped; a miss (web/ changed, or the cache
-      # was evicted) rebuilds and repopulates the cache. Either way this
-      # job always ends with a web/dist to upload as the spa-dist artifact,
-      # so the publish jobs never need an artifact-retention fallback.
-      - name: Restore SPA build cache
-        id: spa-cache
-        uses: actions/cache@v6
-        with:
-          path: web/dist
-          key: spa-dist-${{ hashFiles('web/**') }}
-
       - name: Set up Node.js
-        if: steps.spa-cache.outputs.cache-hit != 'true'
         uses: actions/setup-node@v7
         with:
           node-version: '22'
@@ -89,7 +67,6 @@ jobs:
           cache-dependency-path: web/package-lock.json
 
       - name: Build SPA
-        if: steps.spa-cache.outputs.cache-hit != 'true'
         working-directory: ./web
         run: |
           npm ci
@@ -117,8 +94,6 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
-      # build-spa always runs (cache-restore or rebuild), so this run's
-      # spa-dist artifact is always present — no retention fallback needed.
       - name: Download SPA (from this run's build-spa)
         run: |
           mkdir -p public/dependabot-prs
@@ -127,13 +102,13 @@ jobs:
 
       - name: Restore Maven 4 registry from data branch
         run: |
-          mkdir -p public data
-          if git ls-remote --exit-code --heads origin data >/dev/null 2>&1; then
-            git fetch origin data --depth=1
-            git show FETCH_HEAD:maven4-registry.json > data/maven4-registry.json 2>/dev/null \
-              && echo "Restored registry ($(wc -c < data/maven4-registry.json) bytes)" \
-              || echo "::warning::No maven4-registry.json on data branch yet"
+          mkdir -p data
+          source=origin
+          if [ "$GITHUB_REPOSITORY" = slachiewicz/maven-simple-reports ]; then
+            source=https://github.com/aschemaven/maven-simple-reports.git
           fi
+          git fetch --depth=1 "$source" refs/heads/data
+          git show FETCH_HEAD:maven4-registry.json > data/maven4-registry.json
 
       - name: Set up Python
         uses: actions/setup-python@v7
@@ -142,11 +117,7 @@ jobs:
 
       - name: Render Maven 4 adoption report (HTML, from registry)
         run: |
-          if [ -f data/maven4-registry.json ]; then
-            python scripts/render_registry_report.py data/maven4-registry.json public/maven4-adoption.html
-          else
-            echo "::warning::No registry on data branch — Maven 4 report missing"
-          fi
+          python scripts/render_registry_report.py data/maven4-registry.json public/maven4-adoption.html
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v5

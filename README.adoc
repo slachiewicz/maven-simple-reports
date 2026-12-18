@@ -18,24 +18,23 @@
 :icons: font
 
 This repository publishes a small collection of reports about Apache Maven repositories.
-Currently, a Dependabot PR dashboard (single-page app) and a Maven 4 adoption report (regenerated daily as static AsciiDoc).
+The site includes a live dashboard and a static Maven 4 adoption report.
 
-== Dependabot PR dashboard (SPA)
+== Pull requests and branches
 
-The primary user-facing report — open Dependabot PRs across the Apache Maven repositories with live build status — is a static single-page app under `web/`.
+The primary user-facing report — open PRs from all authors, build status and stale branches across Maven, Plexus and MojoHaus — is a static single-page app under `web/`.
 It replaces the previous Python-generated `dependabot-prs.html` and is published to https://slachiewicz.github.io/maven-simple-reports/dependabot-prs[].
 
 See xref:web/README.adoc[] for architecture, rate-limit handling, and local development.
 
 == Maven 4 adoption report
 
-A scheduled Python script (`scripts/export_maven4_adoption.py`) searches GitHub for projects using Maven 4 — POM model version 4.1.0, the Maven 4 wrapper, and `apache-maven-4` invocations in GitHub Actions workflows.
+The Publish workflow builds the dashboard on pushes and pull requests. Only `main` deploys to GitHub Pages.
+This fork reads `maven4-registry.json` from the https://github.com/aschemaven/maven-simple-reports/tree/data[upstream data branch] on publication and schedules a daily refresh.
+`scripts/render_registry_report.py` shows the registry timestamp separately from the page generation time and flags snapshots older than 48 hours.
 
-Everything — Maven 4 scan, SPA build, AsciiDoc rendering, GitHub Pages deploy on `main`, Netlify previews on PRs and branches — runs through a single workflow `.github/workflows/publish.yml`.
-A `context` job decides per trigger which parts need rebuilding from source and where the run deploys; `build-spa` and `scan-maven4` jobs run conditionally; `publish-pages` (for `main`) or `publish-netlify` (for previews) combines the freshly-built parts with the latest production artifacts for whatever was not rebuilt, renders the site, and deploys.
-
-The rolling history snapshot lives on an orphan `data` branch as `maven4-adoption-history.json` — kept off `main` so daily time-series updates do not pollute the main commit log.
-No daily commits to `main`.
+The upstream collector in `.github/workflows/registry.yml` tracks Maven 4 POMs, wrappers and GitHub Actions.
+It maintains the registry and adoption history on the `data` branch.
 
 Apache Maven *component* repositories (the list in `.gh-configuration.yaml`) are filtered out as expected.
 Other Apache projects are kept on purpose: their Maven 4 adoption is itself a signal worth surfacing.
