@@ -15,7 +15,7 @@
  */
 
 import { useEffect, useRef, useState } from 'react'
-import { GhRateLimitError, clearQueueBackoff } from './githubFetch'
+import { GhRateLimitError } from './githubFetch'
 
 const RATE_LIMIT_PAUSE_BUFFER_MS = 5_000
 
@@ -87,14 +87,12 @@ export function useSweep<T>(opts: SweepOptions<T>): SweepResult<T> {
   const syncPending = () => setPending([...pendingRef.current])
 
   const wake = () => {
-    clearQueueBackoff()
     restartTokenRef.current += 1
   }
 
   const refreshNow = () => {
-    clearQueueBackoff()
     pendingRef.current = [...itemsRef.current]
-    restartTokenRef.current += 1
+    wake()
     syncPending()
     setCycle((c) => ({
       ...c,
@@ -136,7 +134,6 @@ export function useSweep<T>(opts: SweepOptions<T>): SweepResult<T> {
     const wasEnabled = enabledRef.current
     enabledRef.current = opts.enabled
     if (opts.enabled && !wasEnabled) {
-      clearQueueBackoff()
       restartTokenRef.current += 1
     }
   }, [opts.enabled])
@@ -170,7 +167,9 @@ export function useSweep<T>(opts: SweepOptions<T>): SweepResult<T> {
           const item = pendingRef.current[0]
           setCycle((c) => ({ ...c, inFlight: item }))
           try {
-            const value = await fetchOneRef.current(item, await getTokenRef.current())
+            const token = await getTokenRef.current()
+            if (cancelled) return
+            const value = await fetchOneRef.current(item, token)
             if (cancelled) return
             setResults((prev) => ({ ...prev, [item]: value }))
             onResultRef.current?.(item, value)

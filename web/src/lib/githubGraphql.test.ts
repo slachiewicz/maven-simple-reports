@@ -101,3 +101,12 @@ describe('ghGraphQL', () => {
     })
   })
 })
+
+it.each([200, 403, 429])('respects exhausted quota reset on HTTP %i', async (status) => {
+  const reset = Math.floor(Date.now() / 1000) + 600
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(
+    JSON.stringify({ errors: [{ type: 'RATE_LIMITED', message: 'quota' }] }),
+    { status, headers: { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': String(reset) } },
+  )))
+  await expect(ghGraphQL('query{x}', {}, 'tok')).rejects.toMatchObject({ until: reset * 1000 })
+})

@@ -43,6 +43,18 @@ interface GraphQLEnvelope<T> {
   errors?: GraphQLError[]
 }
 
+function retryDeadline(headers: Headers): number {
+  const now = Date.now()
+  const seconds = Number(headers.get('retry-after'))
+  const reset = headers.get('x-ratelimit-remaining') === '0'
+    ? Number(headers.get('x-ratelimit-reset')) * 1000 : 0
+  const deadline = Math.max(
+    Number.isFinite(seconds) && seconds > 0 ? now + seconds * 1000 : 0,
+    Number.isFinite(reset) ? reset : 0,
+  )
+  return deadline > now ? deadline : now + 60_000
+}
+
 export async function ghGraphQL<T>(
   query: string,
   variables: Record<string, unknown>,
@@ -51,6 +63,7 @@ export async function ghGraphQL<T>(
   return apiQueue.enqueue(async () => {
     const res = await fetch(GRAPHQL_URL, {
       method: 'POST',
+      signal: AbortSignal.timeout(30_000),
       headers: {
         Accept: 'application/vnd.github+json',
         'Content-Type': 'application/json',
@@ -67,10 +80,7 @@ export async function ghGraphQL<T>(
       // a permission problem to surface, not a throttle to wait out.
       const body = await res.text().catch(() => '')
       if (isRateLimited(res, body)) {
-        const retryAfter = Number(res.headers.get('retry-after'))
-        const until = Number.isFinite(retryAfter) && retryAfter > 0
-          ? Date.now() + retryAfter * 1000
-          : Date.now() + 60_000
+        const until = retryDeadline(res.headers)
         apiQueue.setBackoff(until)
         throw new GhRateLimitError(`GitHub GraphQL ${res.status}`, until, res.status)
       }
@@ -90,7 +100,7 @@ export async function ghGraphQL<T>(
     if (envelope.errors && envelope.errors.length > 0) {
       const limited = envelope.errors.find((e) => e.type === 'RATE_LIMITED')
       if (limited) {
-        const until = Date.now() + 60_000
+        const until = retryDeadline(res.headers)
         apiQueue.setBackoff(until)
         throw new GhRateLimitError(limited.message, until, 200)
       }

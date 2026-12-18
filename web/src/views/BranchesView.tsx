@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useSweep } from '../lib/useSweep'
 import { fetchRepoBranches } from '../lib/branches'
 import {
@@ -38,13 +38,12 @@ interface Props {
   /** Defence in depth: App already renders a sign-in prompt instead of this
    * view when there are no credentials. */
   hasToken: boolean
-  tokenEpoch: number
   /** False while the pull-requests tab is showing: the view stays mounted,
    * keeping its place in the cycle, but stops spending the shared budget. */
   active: boolean
 }
 
-export function BranchesView({ activeRepos, getToken, hasToken, tokenEpoch, active }: Props) {
+export function BranchesView({ activeRepos, getToken, hasToken, active }: Props) {
   const [staleOnly, setStaleOnlyState] = useState<boolean>(() => readStaleOnly())
   const [threshold, setThresholdState] = useState<number>(() => readStaleThreshold())
 
@@ -58,15 +57,6 @@ export function BranchesView({ activeRepos, getToken, hasToken, tokenEpoch, acti
     enabled: hasToken && active,
     initialResults,
   })
-
-  // A token saved or replaced mid-sleep must resume immediately rather than
-  // waiting out the current interval or a rate-limit pause; the enabled
-  // false→true transition only covers going from no-token to token.
-  useEffect(() => {
-    if (tokenEpoch === 0) return
-    sweep.wake()
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- wake on credential change only
-  }, [tokenEpoch])
 
   const setStaleOnly = (v: boolean) => {
     setStaleOnlyState(v)

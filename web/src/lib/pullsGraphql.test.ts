@@ -330,3 +330,19 @@ describe('fetchRepoPrsGraphql assignees', () => {
     expect(result.prs[0].assignees).toEqual([])
   })
 })
+
+it('follows PR cursors and removes duplicates across pages', async () => {
+  const page = (numbers: number[], endCursor: string | null) => mockResponse(repoResponse([], {
+    pullRequests: {
+      nodes: numbers.map((number) => prNode({ number })),
+      totalCount: 2,
+      pageInfo: { hasNextPage: !!endCursor, endCursor },
+    },
+  }))
+  const fetch = vi.fn().mockResolvedValueOnce(page([1], 'next')).mockResolvedValueOnce(page([1, 2], null))
+  vi.stubGlobal('fetch', fetch)
+  const result = await fetchRepoPrsGraphql('maven', 'token')
+  expect(result.prs.map((pr) => pr.number)).toEqual([1, 2])
+  expect(result.truncated).toBe(false)
+  expect(JSON.parse(fetch.mock.calls[1][1].body).variables.after).toBe('next')
+})

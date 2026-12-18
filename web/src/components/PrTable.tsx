@@ -186,8 +186,7 @@ export function PrTable({
     <div className="pr-table-wrap">
       {truncated.length > 0 && (
         <p className="muted">
-          {truncated.length} {truncated.length === 1 ? 'repo has' : 'repos have'} more than 100
-          open PRs; showing the first 100 of each ({truncated.join(', ')}).
+          Incomplete open PR results for {truncated.join(', ')}.
         </p>
       )}
       <div className="pr-table-controls">

@@ -15,7 +15,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { migrateLegacyCache, readDraftFilter } from './cache'
+import { migrateLegacyCache, readAllResults, readDraftFilter, writeResult } from './cache'
 
 // The suite runs under environment: 'node' (see vitest.config.ts), so there is
 // no localStorage global. Provide a minimal in-memory stub sufficient for the
@@ -100,4 +100,13 @@ describe('migrateLegacyCache', () => {
     expect(migrateLegacyCache()).toBe(1)
     expect(migrateLegacyCache()).toBe(0)
   })
+})
+
+it('keeps viewer approvals out of stored and previously cached PR results', () => {
+  const result = { prs: [{ number: 42, viewerReviewState: 'APPROVED' }] }
+  writeResult('maven', result)
+  expect(JSON.parse(fakeLocalStorage.getItem('gh-result:v2:maven')!)).toEqual({ prs: [{ number: 42 }] })
+  fakeLocalStorage.setItem('gh-result:v2:maven', JSON.stringify(result))
+  expect(readAllResults()).toEqual({ maven: { prs: [{ number: 42 }] } })
+  expect(result.prs[0].viewerReviewState).toBe('APPROVED')
 })

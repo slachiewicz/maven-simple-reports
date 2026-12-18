@@ -112,7 +112,7 @@ The pattern is persisted in `localStorage` and applied immediately: previously f
 Useful for keeping a cycle short when you only care about a few repos (e.g. `mvnd|surefire`).
 
 Refresh now::
-Re-queues all active repos in the current tab for an immediate refresh and lifts any pending rate-limit backoff.
+Re-queues all active repos in the current tab for refresh while respecting any pending rate-limit backoff.
 The action is non-destructive: previously fetched entries remain visible until each repo is updated in place.
 
 == Rate limits (important)
@@ -125,14 +125,14 @@ Measured cost per full cycle over ~157 repos:
 * *Pull requests*: ~1-2 points per repo, so ~160-320 points per hourly cycle.
 * *Branches*: ~3-6 points per repo, so ~470-940 points per hourly cycle.
 
-Each repo's last successful result is persisted in `localStorage`, so a reload paints immediately from cache and then refreshes in place.
+Viewer approvals are kept in memory only. Each repo's last successful public result is persisted in `localStorage`, so a reload paints immediately from cache and then refreshes in place.
 The UI surfaces the remaining budget and any pause state.
 
 == Branches
 
 The *Branches* tab (`views/BranchesView.tsx`) surfaces candidates for deletion: branches with no recent activity, no open PR, and no protection rule.
 
-* *One query per repo* fetches up to 100 branch refs (`refs(refPrefix:"refs/heads/", first:100)`), each with its last commit, author, open-PR count, protection status, and ahead/behind counts against the default branch, in a single round trip.
+* *One query per page* fetches up to 100 branch refs (`refs(refPrefix:"refs/heads/", first:100)`), each with its last commit, author, open-PR count, protection status, and ahead/behind counts against the default branch, in a single round trip.
 * *Cost*: each query costs roughly 3-6 GraphQL points against GitHub's 5 000 points/h budget, so the hourly sweep cadence leaves comfortable headroom across ~157 repos -- one full branch sweep an hour is under a fifth of the budget.
 * *Exclusions* — a branch is never flagged stale if it is:
 . the repository's default branch,
@@ -288,7 +288,7 @@ Adjust it when adding new SPA deploy origins — for example, additional Netlify
 * Access and refresh tokens live in `localStorage` or `sessionStorage` (user choice) — accessible to any script on this origin via XSS.
 A future hardening would move tokens into HTTP-only cookies set by the token-exchange function, requiring credentialed CORS.
 * Merge-conflict detection is not implemented (`pullRequest.mergeable` is computed asynchronously by GitHub and returns `UNKNOWN` until it settles).
-* Only the first 100 branches and first 100 open PRs per repo are fetched — neither paginates. A repo with more than 100 branches shows a "showing the first 100 of _N_" marker in the Branches tab; PRs have no equivalent truncation indicator.
+* Both views follow cursors in pages of 100. Incomplete results are marked if pagination stops early.
 * No build status is fetched for branches, only for PRs.
 * Branch ahead/behind counts can be missing (shown as `—`) when the comparison query times out; see _Branches_ above.
 * No service worker / push notifications.

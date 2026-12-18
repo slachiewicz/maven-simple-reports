@@ -14,8 +14,8 @@
  * limitations under the License.
  */
 
-import { describe, expect, it } from 'vitest'
-import { isStaleBranch, mapRefNode } from './branches'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { fetchRepoBranches, isStaleBranch, mapRefNode } from './branches'
 import type { BranchInfo } from './types'
 
 const DAY = 24 * 60 * 60 * 1000
@@ -138,5 +138,45 @@ describe('isStaleBranch', () => {
     const b = branch({ lastCommitDate: new Date(NOW - 30 * DAY).toISOString() })
     expect(isStaleBranch(b, 90, NOW)).toBe(false)
     expect(isStaleBranch(b, 14, NOW)).toBe(true)
+  })
+})
+
+describe('branch pagination', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  const meta = () => Response.json({ data: { repository: { defaultBranchRef: { name: 'main' } } } })
+
+  it('omits comparison variables on fallback and subsequent pages', async () => {
+    const page = (name: string, endCursor: string | null) => Response.json({
+      data: { repository: { refs: {
+        nodes: [node({ name, compare: null })],
+        totalCount: 2,
+        pageInfo: { hasNextPage: !!endCursor, endCursor },
+      } } },
+    })
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(meta())
+      .mockResolvedValueOnce(Response.json({ errors: [{ message: 'Query timed out' }] }))
+      .mockResolvedValueOnce(page('one', 'next'))
+      .mockResolvedValueOnce(page('two', null))
+    vi.stubGlobal('fetch', fetch)
+    const result = await fetchRepoBranches('maven', 'token')
+    expect(result.degraded).toBe(true)
+    expect(result.branches.map((b) => b.name)).toEqual(['one', 'two'])
+    expect(result.truncated).toBe(false)
+    for (const [, init] of fetch.mock.calls.slice(2)) {
+      const { query, variables } = JSON.parse(init.body)
+      expect(query).not.toContain('$defaultBranch')
+      expect(variables).not.toHaveProperty('defaultBranch')
+    }
+    expect(JSON.parse(fetch.mock.calls[3][1].body).variables.after).toBe('next')
+  })
+
+  it('does not retry forbidden requests without comparison', async () => {
+    const fetch = vi.fn().mockResolvedValueOnce(meta())
+      .mockResolvedValueOnce(new Response('Access denied', { status: 403 }))
+    vi.stubGlobal('fetch', fetch)
+    expect((await fetchRepoBranches('maven', 'token')).error).toContain('403')
+    expect(fetch).toHaveBeenCalledTimes(2)
   })
 })

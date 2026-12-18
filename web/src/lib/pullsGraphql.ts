@@ -30,11 +30,12 @@ import type {
 const PR_PAGE_SIZE = 100
 
 const PR_QUERY = `
-query($owner:String!, $repo:String!) {
+query($owner:String!, $repo:String!, $after:String) {
   repository(owner:$owner, name:$repo) {
     isArchived
-    pullRequests(states:OPEN, first:${PR_PAGE_SIZE}) {
+    pullRequests(states:OPEN, first:${PR_PAGE_SIZE}, after:$after) {
       totalCount
+      pageInfo { hasNextPage endCursor }
       nodes {
         number title createdAt updatedAt isDraft url
         baseRefName headRefOid
@@ -68,7 +69,11 @@ interface PrNode {
 interface PrsResponse {
   repository: {
     isArchived: boolean
-    pullRequests: { totalCount: number; nodes: PrNode[] }
+    pullRequests: {
+      totalCount: number
+      nodes: PrNode[]
+      pageInfo: { hasNextPage: boolean; endCursor: string | null }
+    }
   } | null
 }
 
@@ -131,7 +136,7 @@ export function mapRollupState(state: string | null | undefined): BuildState {
 }
 
 /**
- * The pull-request fetch: one GraphQL call per repo returns the open PRs AND
+ * The pull-request fetch: one GraphQL call per page returns the open PRs AND
  * their build-status rollup together, at ~1-2 points against the 5 000/h
  * budget. A token is mandatory — GitHub rejects anonymous GraphQL outright,
  * which is why the app renders a sign-in prompt rather than any unauthenticated
@@ -177,7 +182,19 @@ export async function fetchRepoPrsGraphql(
     }
 
     const baseUrl = `https://github.com/${ownerOf(repo)}/${repo}`
-    const nodes = data.repository.pullRequests.nodes
+    let page = data.repository.pullRequests
+    const byNumber = new Map<number, PrNode>()
+    const cursors = new Set<string>()
+    for (;;) {
+      for (const node of page.nodes) byNumber.set(node.number, node)
+      const after = page.pageInfo?.endCursor
+      if (!page.pageInfo?.hasNextPage || !after || cursors.has(after)) break
+      cursors.add(after)
+      const next = await ghGraphQL<PrsResponse>(PR_QUERY, { owner: ownerOf(repo), repo, after }, token)
+      if (!next.repository) throw new Error('Repository unavailable during pagination')
+      page = next.repository.pullRequests
+    }
+    const nodes = [...byNumber.values()]
     const prs: PullRequestInfo[] = nodes.map((n) => {
       const rollup = n.commits.nodes[0]?.commit.statusCheckRollup ?? null
       return {
@@ -217,7 +234,7 @@ export async function fetchRepoPrsGraphql(
       prs,
       fetchedAt: Date.now(),
       fromCache: false,
-      truncated: data.repository.pullRequests.totalCount > nodes.length,
+      truncated: page.totalCount > nodes.length || !!page.pageInfo?.hasNextPage,
     }
     writeResult(repo, result)
     return result

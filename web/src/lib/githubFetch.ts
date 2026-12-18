@@ -36,11 +36,7 @@ class SerialQueue {
     return new Promise<T>((resolve, reject) => {
       const item: QueueItem = {
         run: async () => {
-          // Re-read the deadline on every slice instead of sleeping it out in
-          // one go: clearBackoff() (a token was added, "Refresh now" pressed)
-          // must take effect immediately. Sleeping the full span would serve
-          // out a backoff of up to an hour that the user has already lifted,
-          // with nothing on screen explaining the wait.
+          // Recheck the shared deadline if another request extends the pause.
           for (;;) {
             const wait = this.backoffUntil - Date.now()
             if (wait <= 0) break

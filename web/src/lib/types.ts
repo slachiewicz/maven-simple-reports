@@ -119,7 +119,7 @@ export interface PrResult {
   fromCache: boolean
   error?: string
   archived?: boolean
-  /** True when the repo has more than the 100 open PRs the GraphQL path requested. */
+  /** True when the open PR list is incomplete. */
   truncated?: boolean
 }
 
@@ -154,7 +154,7 @@ export interface RepoBranchResult {
   defaultBranch: string
   fetchedAt: number
   totalCount: number
-  /** True when the repo has more than the 100 refs we requested. */
+  /** True when the branch list is incomplete. */
   truncated: boolean
   /** True when ahead/behind was dropped after a query timeout. */
   degraded: boolean

@@ -44,11 +44,12 @@ query($owner:String!, $repo:String!) {
 
 function branchesQuery(withCompare: boolean): string {
   return `
-query($owner:String!, $repo:String!, $defaultBranch:String!) {
+query($owner:String!, $repo:String!, $after:String${withCompare ? ', $defaultBranch:String!' : ''}) {
   repository(owner:$owner, name:$repo) {
     isArchived
-    refs(refPrefix:"refs/heads/", first:${REF_PAGE_SIZE}) {
+    refs(refPrefix:"refs/heads/", first:${REF_PAGE_SIZE}, after:$after) {
       totalCount
+      pageInfo { hasNextPage endCursor }
       nodes {
         name
         target { ... on Commit { oid committedDate author { user { login } name } } }
@@ -98,7 +99,11 @@ export function isStaleBranch(b: BranchInfo, thresholdDays: number, now = Date.n
 interface BranchesResponse {
   repository: {
     isArchived: boolean
-    refs: { totalCount: number; nodes: RefNode[] }
+    refs: {
+      totalCount: number
+      nodes: RefNode[]
+      pageInfo: { hasNextPage: boolean; endCursor: string | null }
+    }
   } | null
 }
 
@@ -144,40 +149,46 @@ export async function fetchRepoBranches(
     }
 
     let degraded = false
-    let data: BranchesResponse
-    try {
-      data = await ghGraphQL<BranchesResponse>(
-        branchesQuery(true),
-        { owner: ownerOf(repo), repo, defaultBranch },
-        token,
-      )
-    } catch (err) {
-      if (err instanceof GhRateLimitError) throw err
-      // compare() is evaluated per ref and can push a 100-ref query past
-      // GitHub's timeout. Retry without it and show age plus PR status only.
-      degraded = true
-      data = await ghGraphQL<BranchesResponse>(
-        branchesQuery(false),
-        { owner: ownerOf(repo), repo, defaultBranch },
-        token,
-      )
+    const byName = new Map<string, RefNode>()
+    const cursors = new Set<string>()
+    let after: string | null = null
+    let page: NonNullable<BranchesResponse['repository']>['refs']
+    for (;;) {
+      const variables = { owner: ownerOf(repo), repo, after }
+      let data: BranchesResponse
+      try {
+        data = await ghGraphQL<BranchesResponse>(
+          branchesQuery(!degraded),
+          degraded ? variables : { ...variables, defaultBranch },
+          token,
+        )
+      } catch (err) {
+        // Only retry expensive comparisons. A permission error needs user action.
+        if (degraded || err instanceof GhRateLimitError || !(err instanceof Error)
+          || !/timeout|timed out|too long|resource limit|GraphQL 50[24]/i.test(err.message)) throw err
+        degraded = true
+        data = await ghGraphQL<BranchesResponse>(branchesQuery(false), variables, token)
+      }
+      if (!data.repository) return empty({ defaultBranch, error: 'Repository not found' })
+      if (data.repository.isArchived) {
+        const result = empty({ defaultBranch, archived: true })
+        writeBranchResult(repo, result)
+        return result
+      }
+      page = data.repository.refs
+      for (const node of page.nodes) byName.set(node.name, node)
+      after = page.pageInfo.endCursor
+      if (!page.pageInfo.hasNextPage || !after || cursors.has(after)) break
+      cursors.add(after)
     }
-
-    if (!data.repository) return empty({ defaultBranch, error: 'Repository not found' })
-    if (data.repository.isArchived) {
-      const result = empty({ defaultBranch, archived: true })
-      writeBranchResult(repo, result)
-      return result
-    }
-
-    const nodes = data.repository.refs.nodes
+    const nodes = [...byName.values()]
     const result: RepoBranchResult = {
       repo,
       branches: nodes.map((n) => mapRefNode(repo, defaultBranch, n)),
       defaultBranch,
       fetchedAt: Date.now(),
-      totalCount: data.repository.refs.totalCount,
-      truncated: data.repository.refs.totalCount > nodes.length,
+      totalCount: page.totalCount,
+      truncated: page.totalCount > nodes.length || page.pageInfo.hasNextPage,
       degraded,
     }
     writeBranchResult(repo, result)

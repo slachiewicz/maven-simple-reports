@@ -247,9 +247,14 @@ export function writeOauth<T>(tokens: T | null, persist: boolean): void {
   }
 }
 
+// Viewer approvals are session-specific. Also strip them from older cache entries.
+function publicPrField(key: string, value: unknown): unknown {
+  return key === 'viewerReviewState' ? undefined : value
+}
+
 export function writeResult<T>(repo: string, value: T): void {
   try {
-    localStorage.setItem(RESULT_PREFIX + repo, JSON.stringify(value))
+    localStorage.setItem(RESULT_PREFIX + repo, JSON.stringify(value, publicPrField))
   } catch (err) {
     reportQuotaFailure('PR results', err)
   }
@@ -341,7 +346,7 @@ export function readAllResults<T>(): Record<string, T> {
       const raw = localStorage.getItem(k)
       if (!raw) continue
       try {
-        out[k.slice(RESULT_PREFIX.length)] = JSON.parse(raw) as T
+        out[k.slice(RESULT_PREFIX.length)] = JSON.parse(raw, publicPrField) as T
       } catch {
         // skip malformed entries
       }

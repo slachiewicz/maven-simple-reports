@@ -71,9 +71,7 @@ export function App() {
   const [oauthError, setOauthError] = useState<string | null>(null)
   const [rl, setRl] = useState<RL | null>(null)
   const [view, setViewState] = useState<ViewKey>(() => readViewFromUrl())
-  // Bumped whenever the token or OAuth credentials change, so a view whose
-  // sweep is mid-sleep (an inter-cycle wait or a rate-limit pause) can wake
-  // immediately instead of waiting out the remainder on stale credentials.
+  // Remount both sweeps on account changes, never on tab switches or token renewal.
   const [tokenEpoch, setTokenEpoch] = useState(0)
 
   const tokenRef = useRef<string>(token)
@@ -125,9 +123,11 @@ export function App() {
       } else if (needsRefresh(current)) {
         try {
           const refreshed = await refreshOAuthToken(current.refresh_token)
-          updateOauth(refreshed)
+          if (oauthRef.current !== current) return oauthRef.current?.access_token ?? tokenRef.current
+          updateOauth(refreshed, true)
           return refreshed.access_token
         } catch (err) {
+          if (oauthRef.current !== current) return oauthRef.current?.access_token ?? tokenRef.current
           console.error('OAuth token refresh failed; falling back to a PAT if one is set', err)
           setOauthError(err instanceof Error ? err.message : String(err))
           updateOauth(null)
@@ -153,11 +153,11 @@ export function App() {
 
   const clearTokenAction = () => updateToken('', tokenPersist)
 
-  const updateOauth = (next: StoredOauthTokens | null) => {
+  const updateOauth = (next: StoredOauthTokens | null, renewal = false) => {
     setOauth(next)
     writeOauth(next, tokenPersistRef.current)
     oauthRef.current = next
-    setTokenEpoch((n) => n + 1)
+    if (!renewal) setTokenEpoch((n) => n + 1)
   }
 
   const connectOauth = () => {
@@ -257,7 +257,7 @@ export function App() {
               <PullRequestsView
                 activeRepos={activeRepos}
                 getToken={acquireToken}
-                tokenEpoch={tokenEpoch}
+                key={tokenEpoch}
                 active={view === 'prs'}
               />
             </div>
@@ -266,7 +266,7 @@ export function App() {
                 activeRepos={activeRepos}
                 getToken={acquireToken}
                 hasToken={authenticated}
-                tokenEpoch={tokenEpoch}
+                key={tokenEpoch}
                 active={view === 'branches'}
               />
             </div>
