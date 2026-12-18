@@ -43,10 +43,13 @@ import { SignInPrompt } from './components/SignInPrompt'
 import { PullRequestsView } from './views/PullRequestsView'
 import { BranchesView } from './views/BranchesView'
 
-export type ViewKey = 'overview' | 'prs' | 'branches'
+import { Estate, reports, type Report } from './views/Estate'
+
+export type ViewKey = Report | 'overview' | 'prs' | 'branches'
 
 function readViewFromUrl(): ViewKey {
   const raw = new URLSearchParams(window.location.search).get('view')
+  if (raw && Object.hasOwn(reports, raw)) return raw as Report
   return raw === 'branches' || raw === 'overview' ? raw : 'prs'
 }
 
@@ -81,6 +84,7 @@ export function App() {
   const [oauthError, setOauthError] = useState<string | null>(null)
   const [rl, setRl] = useState<RL | null>(null)
   const [view, setViewState] = useState<ViewKey>(() => readViewFromUrl())
+  const report = Object.hasOwn(reports, view) ? view as Report : null
   // Remount both sweeps on account changes, never on tab switches or token renewal.
   const [tokenEpoch, setTokenEpoch] = useState(0)
 
@@ -200,9 +204,9 @@ export function App() {
   return (
     <div className="app">
       <header>
-        <h1>Open Maven Pull Requests &amp; Branches</h1>
+        <h1>Maven project dashboard</h1>
         <p className="subtitle">
-          Live view of pull requests and branches across {ALL_REPOS.length}{' '}
+          Live pull requests, branches and daily reports across {ALL_REPOS.length}{' '}
           <code>apache</code>, <code>codehaus-plexus</code> and <code>mojohaus</code>{' '}
           repositories.
         </p>
@@ -219,17 +223,17 @@ export function App() {
         onDisconnectOauth={disconnectOauth}
       />
 
-      <FilterInput
+      {report !== 'adoption' && <FilterInput
         pattern={filter}
         onChange={updateFilter}
         matchCount={activeRepos.length}
         totalCount={ALL_REPOS.length}
         invalid={filterInvalid}
-      />
+      />}
 
-      <section className="meta">
+      {!report && <section className="meta">
         <RateLimitInfo rl={rl} />
-      </section>
+      </section>}
 
       <nav className="tabs" role="tablist">
         <button type="button" role="tab" aria-selected={view === 'overview'}
@@ -253,11 +257,17 @@ export function App() {
         >
           Branches
         </button>
+        {(Object.keys(reports) as Report[]).map(key => (
+          <button key={key} type="button" role="tab" aria-selected={view === key}
+            className={view === key ? 'tab-btn tab-btn-active' : 'tab-btn'}
+            onClick={() => setView(key)}>{reports[key]}</button>
+        ))}
       </nav>
 
       <main>
+        {report && <Estate key={report} report={report} repos={activeRepos} />}
         {!authenticated ? (
-          <SignInPrompt />
+          !report && <SignInPrompt />
         ) : (
           // Both views stay mounted and the inactive one is hidden, rather than
           // switching tabs unmounting a view. A sweep lives in its view's state,
@@ -266,13 +276,13 @@ export function App() {
           // loop keeps its queue and resumes where it stopped. Only the visible
           // tab sweeps: the two share one 5 000 points/h budget.
           <>
-            <div hidden={view === 'branches'}>
+            <div hidden={!!report || view === 'branches'}>
               <PullRequestsView
                 activeRepos={activeRepos}
                 getToken={acquireToken}
                 key={tokenEpoch}
                 overview={view === 'overview'}
-                active={view !== 'branches'}
+                active={!report && view !== 'branches'}
               />
             </div>
             <div hidden={view !== 'branches'}>

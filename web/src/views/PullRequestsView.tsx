@@ -232,36 +232,38 @@ export function PullRequestsView({ overview, activeRepos, getToken, active }: Pr
         <button disabled={!rows.length} onClick={download}>Export CSV</button>
         {link && link !== 'Copied' && <input readOnly aria-label="Share link" value={link} onFocus={e => e.target.select()} />}
       </div>
-      <AuthorFilterControl
-        value={authorFilter}
-        onChange={author => update({ author })}
-        counts={authorCounts}
-      />
-      <SegmentedControl
-        value={draftFilter}
-        onChange={draft => update({ draft })}
-        ariaLabel="Filter pull requests by draft status"
-        options={DRAFT_OPTIONS.map((opt) => ({ ...opt, count: count({ draft: opt.key }) }))}
-      />
-      <SegmentedControl
-        value={reviewFilter}
-        onChange={review => update({ review })}
-        ariaLabel="Filter pull requests by review state"
-        options={REVIEW_OPTIONS.map((opt) => ({ ...opt, count: count({ review: opt.key }) }))}
-      />
-      <label className="assignee-filter">
-        Assignee{' '}
-        <select value={assigneeFilter} onChange={(e) => update({ assignee: e.target.value })}>
-          <option value={ASSIGNEE_ALL}>All</option>
-          <option value={ASSIGNEE_ANY}>Assigned</option>
-          <option value={ASSIGNEE_NONE}>Unassigned</option>
-          {assigneeLogins.map((login) => (
-            <option key={login} value={login}>
-              {login}
-            </option>
-          ))}
-        </select>
-      </label>
+      <div className="facets">
+        <AuthorFilterControl
+          value={authorFilter}
+          onChange={author => update({ author })}
+          counts={authorCounts}
+        />
+        <SegmentedControl
+          value={draftFilter}
+          onChange={draft => update({ draft })}
+          ariaLabel="Filter pull requests by draft status"
+          options={DRAFT_OPTIONS.map((opt) => ({ ...opt, count: count({ draft: opt.key }) }))}
+        />
+        <SegmentedControl
+          value={reviewFilter}
+          onChange={review => update({ review })}
+          ariaLabel="Filter pull requests by review state"
+          options={REVIEW_OPTIONS.map((opt) => ({ ...opt, count: count({ review: opt.key }) }))}
+        />
+        <label className="assignee-filter">
+          Assignee{' '}
+          <select value={assigneeFilter} onChange={(e) => update({ assignee: e.target.value })}>
+            <option value={ASSIGNEE_ALL}>All</option>
+            <option value={ASSIGNEE_ANY}>Assigned</option>
+            <option value={ASSIGNEE_NONE}>Unassigned</option>
+            {assigneeLogins.map((login) => (
+              <option key={login} value={login}>
+                {login}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
 
       <section className="meta">
         <CycleStatus cycle={sweep.cycle} fetched={fetched} total={activeRepos.length} />

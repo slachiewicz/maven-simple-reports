@@ -109,6 +109,7 @@ jobs:
           fi
           git fetch --depth=1 "$source" refs/heads/data
           git show FETCH_HEAD:maven4-registry.json > data/maven4-registry.json
+          git show FETCH_HEAD:maven4-adoption-history.json > data/history.json
 
       - name: Set up Python
         uses: actions/setup-python@v7
@@ -118,6 +119,18 @@ jobs:
       - name: Render Maven 4 adoption report (HTML, from registry)
         run: |
           python scripts/render_registry_report.py data/maven4-registry.json public/maven4-adoption.html
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+
+      - name: Collect component versions and release comparisons
+        run: |
+          node --experimental-strip-types --input-type=module -e '
+            import { ALL_REPOS, ownerOf } from "./web/src/lib/repos.ts"
+            console.log(JSON.stringify(ALL_REPOS.map(repo => ownerOf(repo) + "/" + repo)))
+          ' > data/repositories.json
+          python scripts/estate.py data/history.json < data/repositories.json > public/dependabot-prs/estate.json
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v5

@@ -14,15 +14,18 @@
 // limitations under the License.
 //
 
-= Maven Pull Requests & Branches Dashboard (SPA)
+= Maven project dashboard
 :icons: font
 
-A statically hosted single-page app with two tabs covering ~157 repositories -- the ~98 `apache/maven-*` ones plus the non-archived `codehaus-plexus` and `mojohaus` repositories:
+A statically hosted single-page app covering ~157 repositories -- the ~98 `apache/maven-*` ones plus the non-archived `codehaus-plexus` and `mojohaus` repositories:
 
 * *Pull requests* — every open PR (not just Dependabot's), with author, assignee and live build status.
 * *Branches* — stale-branch detection: branches with no recent commits, no open PR, and no protection rule.
 
-Both tabs call the GitHub GraphQL API directly from the browser, which rejects unauthenticated requests, so both require a token.
+* *Overview* shares the PR sweep. Choose a queue to reset the PR filters and sort the matching rows oldest first. Ready candidates are advisory. Review requests cover direct user requests. A changed head since the latest review includes force pushes.
+* *Components*, *Dependencies*, *Releases* and *Maven 4* use the daily public snapshot. The adoption history covers external projects. Its chart counts observations, including changes in discovery coverage.
+
+Copy link captures the PR filters, sort and repository selection. Bookmark the link to save a view. Personal queues use the recipient's identity. CSV exports the matching PRs and escapes formula-like cells.
 
 It replaces the previously cron-generated `dependabot-prs.html` page.
 
@@ -35,8 +38,7 @@ Access tokens (~8 h) are refreshed automatically using the long-lived refresh to
 . *Personal Access Token* — manually pasted into the Settings panel.
 No expiry-handling, but works without any backend.
 
-One of the two is *required*: every request the dashboard makes goes to GitHub's GraphQL API, which rejects unauthenticated requests outright.
-Without credentials both tabs render a sign-in prompt and the app issues no request at all.
+Overview, Pull requests and Branches require credentials. The public reports fetch only the site's own estate.json.
 
 Either path draws on the same 5 000 points/h budget, which one repo's pull-request query costs ~1-2 points against.
 
@@ -284,11 +286,11 @@ Adjust it when adding new SPA deploy origins — for example, additional Netlify
 
 == Known limitations
 
-* A token is mandatory: there is no read-only anonymous mode, so the published page shows a sign-in prompt to a first-time visitor rather than data.
+* Component data is based on root POM declarations. The collector follows published parents for Java defaults, without building projects or resolving profiles. Maven 4 references are evidence of configuration only.
 * Access and refresh tokens live in `localStorage` or `sessionStorage` (user choice) — accessible to any script on this origin via XSS.
 A future hardening would move tokens into HTTP-only cookies set by the token-exchange function, requiring credentialed CORS.
-* Merge-conflict detection is not implemented (`pullRequest.mergeable` is computed asynchronously by GitHub and returns `UNKNOWN` until it settles).
-* Both views follow cursors in pages of 100. Incomplete results are marked if pagination stops early.
+* GitHub may return unknown mergeability. The next refresh checks again.
+* Pages contain up to 25 PRs or 100 branches. Incomplete results are marked if pagination stops early.
 * No build status is fetched for branches, only for PRs.
 * Branch ahead/behind counts can be missing (shown as `—`) when the comparison query times out; see _Branches_ above.
 * No service worker / push notifications.
