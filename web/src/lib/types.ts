@@ -161,7 +161,7 @@ export interface RepoBranchResult {
   totalCount: number
   /** True when the branch list is incomplete. */
   truncated: boolean
-  /** True when ahead/behind was dropped after a query timeout. */
+  /** True when ahead/behind was dropped due to token scope or timeout. */
   degraded: boolean
   error?: string
   archived?: boolean

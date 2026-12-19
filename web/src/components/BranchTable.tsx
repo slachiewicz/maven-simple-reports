@@ -84,13 +84,15 @@ export function BranchTable({ allRepos, results, inFlight, staleOnly, thresholdD
       )}
       {degraded.length > 0 && (
         <p className="muted">
-          Ahead/behind unavailable for {degraded.join(', ')} — the comparison query timed out.
+          Ahead/behind counts unavailable for {degraded.length} {degraded.length === 1 ? 'repository' : 'repositories'}.
+          The token lacks comparison access or the query timed out. Stale detection still works.
         </p>
       )}
       {errored.length > 0 && (
-        <p className="warn-text">
-          Failed: {errored.map((r) => `${r} (${results[r].error})`).join('; ')}
-        </p>
+        <details className="warn-text">
+          <summary>Branch data unavailable for {errored.length} {errored.length === 1 ? 'repository' : 'repositories'}</summary>
+          <ul>{errored.map(r => <li key={r}>{r} — {results[r].error}</li>)}</ul>
+        </details>
       )}
       <table className="pr-table">
         <thead>
@@ -109,7 +111,7 @@ export function BranchTable({ allRepos, results, inFlight, staleOnly, thresholdD
                 {Object.keys(results).length === 0
                   ? 'No data yet.'
                   : staleOnly
-                    ? `No branches older than ${thresholdDays} days without an open PR.`
+                    ? `No stale branches found in available results at the ${thresholdDays}-day threshold.`
                     : 'No branches.'}
               </td>
             </tr>

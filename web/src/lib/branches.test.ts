@@ -15,7 +15,7 @@
  */
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { fetchRepoBranches, isStaleBranch, mapRefNode } from './branches'
+import { createBranchFetcher, fetchRepoBranches, isStaleBranch, mapRefNode } from './branches'
 import type { BranchInfo } from './types'
 
 const DAY = 24 * 60 * 60 * 1000
@@ -170,6 +170,46 @@ describe('branch pagination', () => {
       expect(variables).not.toHaveProperty('defaultBranch')
     }
     expect(JSON.parse(fetch.mock.calls[3][1].body).variables.after).toBe('next')
+  })
+
+  it('learns comparison scope limits once per session and keeps protection checks', async () => {
+    const page = () => Response.json({ data: { repository: { refs: {
+      nodes: [
+        node({ name: 'old', compare: null }),
+        node({ name: 'protected', compare: null, refUpdateRule: { __typename: 'RefUpdateRule' } }),
+        node({ name: 'main', compare: null }),
+        node({ name: 'pr', compare: null, associatedPullRequests: { totalCount: 1 } }),
+      ],
+      totalCount: 4, pageInfo: { hasNextPage: false, endCursor: null },
+    } } } })
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(meta())
+      .mockResolvedValueOnce(Response.json({ errors: ['aheadBy', 'behindBy'].map(field => ({
+        message: `Your token has not been granted the required scopes to execute this query. The '${field}' field requires one of the following scopes: ['repo']`,
+      })) }))
+      .mockResolvedValueOnce(page())
+      .mockResolvedValueOnce(meta()).mockResolvedValueOnce(page())
+      .mockResolvedValueOnce(meta()).mockResolvedValueOnce(page())
+    vi.stubGlobal('fetch', fetch)
+    const load = createBranchFetcher()
+    for (const repo of ['maven-site', 'maven-sources']) {
+      const result = await load(repo, 'limited')
+      expect(result.error).toBeUndefined()
+      expect(result.degraded).toBe(true)
+      expect(result.branches.filter(b => isStaleBranch(b, 90, NOW)).map(b => b.name)).toEqual(['old'])
+    }
+    await createBranchFetcher()('maven', 'different')
+    const queries = fetch.mock.calls.map(([, init]) => JSON.parse(init.body).query as string)
+      .filter(q => q.includes('refs('))
+    expect(queries.map(q => q.includes('compare('))).toEqual([true, false, false, true])
+    for (const query of queries) {
+      expect(query).toContain('refUpdateRule { __typename }')
+      expect(query).not.toContain('allowsForcePushes')
+    }
+  })
+
+  it('does not treat an omitted protection field as unprotected', () => {
+    expect(() => mapRefNode('r', 'main', node({ refUpdateRule: undefined }))).toThrow(/protection/)
   })
 
   it('does not retry forbidden requests without comparison', async () => {

@@ -16,7 +16,7 @@
 
 import { useMemo, useState } from 'react'
 import { useSweep } from '../lib/useSweep'
-import { fetchRepoBranches } from '../lib/branches'
+import { createBranchFetcher } from '../lib/branches'
 import {
   readAllBranchResults,
   readStaleOnly,
@@ -47,11 +47,12 @@ export function BranchesView({ activeRepos, getToken, hasToken, active }: Props)
   const [staleOnly, setStaleOnlyState] = useState<boolean>(() => readStaleOnly())
   const [threshold, setThresholdState] = useState<number>(() => readStaleThreshold())
 
+  const [fetchOne] = useState(createBranchFetcher)
   const initialResults = useMemo(() => readAllBranchResults<RepoBranchResult>(), [])
 
   const sweep = useSweep<RepoBranchResult>({
     items: activeRepos,
-    fetchOne: (repo, token) => fetchRepoBranches(repo, token),
+    fetchOne,
     getToken,
     intervalMs: BRANCH_CYCLE_INTERVAL_MS,
     enabled: hasToken && active,
@@ -108,8 +109,7 @@ export function BranchesView({ activeRepos, getToken, hasToken, active }: Props)
         </button>
       </div>
       <p className="muted">
-        Excludes the default branch, protected branches, and branches with an open
-        pull request.
+        Stale only excludes the default branch, protected branches and branches with an open pull request.
       </p>
       <BranchTable
         allRepos={activeRepos}

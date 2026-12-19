@@ -146,7 +146,7 @@ export function TokenInput({
             Create a classic PAT
           </a>{' '}
           — leave <em>all scopes unchecked</em>, GitHub still grants the higher rate
-          limit for read-only access to public repos. Fine-grained alternative:{' '}
+          limit for public repos. Optional branch comparison counts may be unavailable. Fine-grained alternative:{' '}
           <a href={FINE_GRAINED_PAT_URL} target="_blank" rel="noreferrer">
             Create a fine-grained PAT
           </a>{' '}
@@ -154,7 +154,7 @@ export function TokenInput({
         </p>
         <p className="settings-help muted">
           Currently stored in: <strong>{storageLabel}</strong>. Lifts the API limit
-          from 60/h to ~5 000/h and shortens the refresh cycle to 5 min.
+          to about 5,000 GraphQL points per hour. The dashboard refreshes hourly.
         </p>
         <p className="settings-help warn-text">
           The token is stored in your browser in plain text and is exposed to any

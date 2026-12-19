@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-import { ghGraphQL } from './githubGraphql'
+import { ghGraphQL, GhGraphQLError } from './githubGraphql'
 import { GhRateLimitError } from './githubFetch'
 import { ownerOf } from './repos'
 import { readDefaultBranch, writeDefaultBranch, writeBranchResult } from './cache'
@@ -55,7 +55,7 @@ query($owner:String!, $repo:String!, $after:String${withCompare ? ', $defaultBra
         target { ... on Commit { oid committedDate author { user { login } name } } }
         associatedPullRequests(states:OPEN, first:1) { totalCount }
         ${withCompare ? 'compare(headRef:$defaultBranch) { aheadBy behindBy }' : ''}
-        refUpdateRule { allowsForcePushes }
+        refUpdateRule { __typename }
       }
     }
   }
@@ -71,6 +71,8 @@ query($owner:String!, $repo:String!, $after:String${withCompare ? ', $defaultBra
  * The names read inverted. Invert exactly once, here.
  */
 export function mapRefNode(repo: string, defaultBranch: string, node: RefNode): BranchInfo {
+  // Only an explicit null means GitHub confirmed there is no update rule.
+  if (node.refUpdateRule === undefined) throw new Error('Branch protection status unavailable')
   return {
     repo,
     name: node.name,
@@ -111,9 +113,24 @@ interface DefaultBranchResponse {
   repository: { isArchived: boolean; defaultBranchRef: { name: string } | null } | null
 }
 
+// BranchesView remounts on credential changes. Keep scope information local
+// to that view without storing a token or sharing state across accounts.
+export function createBranchFetcher() {
+  const capabilities = { compare: true }
+  return (repo: string, token: string | undefined) => fetchBranches(repo, token, capabilities)
+}
+
 export async function fetchRepoBranches(
   repo: string,
   token: string | undefined,
+): Promise<RepoBranchResult> {
+  return fetchBranches(repo, token, { compare: true })
+}
+
+async function fetchBranches(
+  repo: string,
+  token: string | undefined,
+  capabilities: { compare: boolean },
 ): Promise<RepoBranchResult> {
   const empty = (extra: Partial<RepoBranchResult>): RepoBranchResult => ({
     repo,
@@ -148,7 +165,7 @@ export async function fetchRepoBranches(
       writeDefaultBranch(repo, defaultBranch)
     }
 
-    let degraded = false
+    let degraded = !capabilities.compare
     const byName = new Map<string, RefNode>()
     const cursors = new Set<string>()
     let after: string | null = null
@@ -163,9 +180,12 @@ export async function fetchRepoBranches(
           token,
         )
       } catch (err) {
-        // Only retry expensive comparisons. A permission error needs user action.
-        if (degraded || err instanceof GhRateLimitError || !(err instanceof Error)
-          || !/timeout|timed out|too long|resource limit|GraphQL 50[24]/i.test(err.message)) throw err
+        if (degraded || err instanceof GhRateLimitError || !(err instanceof Error)) throw err
+        const denied = err instanceof GhGraphQLError && err.errors.every(({ message }) =>
+          /required scopes/i.test(message) && /'(aheadBy|behindBy|compare)' field/.test(message),
+        )
+        if (denied) capabilities.compare = false
+        else if (!/timeout|timed out|too long|resource limit|GraphQL 50[24]/i.test(err.message)) throw err
         degraded = true
         data = await ghGraphQL<BranchesResponse>(branchesQuery(false), variables, token)
       }

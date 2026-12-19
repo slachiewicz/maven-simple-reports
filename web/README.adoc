@@ -140,6 +140,7 @@ The *Branches* tab (`views/BranchesView.tsx`) surfaces candidates for deletion: 
 . the repository's default branch,
 . protected (detected via `refUpdateRule`, the signal visible without repo-admin access — `branchProtectionRule` needs admin and would be null for every `apache/*` repo), or
 . the head of an open pull request.
+* A scope-free classic token can omit ahead/behind counts. The dashboard checks for a protection rule without reading force-push settings. If GitHub denies the comparison fields, the current session skips them for subsequent repositories.
 * If the ahead/behind comparison times out (it's evaluated per ref, and a full 100-ref page can push the query past GitHub's limit), the query is retried without it; the branch still appears with age and PR status, and a degraded notice is shown instead.
 
 == Local development
@@ -292,7 +293,7 @@ A future hardening would move tokens into HTTP-only cookies set by the token-exc
 * GitHub may return unknown mergeability. The next refresh checks again.
 * Pages contain up to 25 PRs or 100 branches. Incomplete results are marked if pagination stops early.
 * No build status is fetched for branches, only for PRs.
-* Branch ahead/behind counts can be missing (shown as `—`) when the comparison query times out; see _Branches_ above.
+* Branch ahead/behind counts can be missing (shown as `—`) when token scopes restrict comparisons or the comparison query times out.
 * No service worker / push notifications.
 
 == Why GraphQL only
