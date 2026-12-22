@@ -6,8 +6,8 @@ description: Conventions and known traps for the maven-simple-reports dashboard 
 # maven-simple-reports SPA
 
 A static dashboard over ~157 repositories -- `apache/maven-*` plus the
-non-archived `codehaus-plexus` and `mojohaus` ones: one tab of open pull
-requests, one tab of stale branches. No server, no backend — the browser talks to
+non-archived `codehaus-plexus` and `mojohaus` ones: an overview, open pull
+requests, stale branches and daily report tabs. No server, no backend — the browser talks to
 `api.github.com` directly, which is why almost every hard problem here is about
 rate limits and caching rather than UI.
 
@@ -155,10 +155,10 @@ column existed" from "genuinely empty".
   works while names stay unique across the lists — `repos.test.ts` enforces
   that, and is why neither org's `.github` profile repo is listed. Repo counts
   come from `ALL_REPOS.length`, never a literal.
-- **Tests cover pure logic**, in `lib/*.test.ts`, running under `environment:
-  'node'` — so there is no `localStorage`; stub it with `vi.stubGlobal`. Note the
-  filter bugs above were component logic, so a component test would have earned
-  its keep.
+- **Tests mostly cover pure logic**, in `lib/*.test.ts`, running under `environment:
+  'node'` — so there is no `localStorage`; stub it with `vi.stubGlobal`. Filter
+  bugs are often component logic; follow `components/PrTable.test.tsx` for a
+  component test.
 - **Dates render in the viewer's locale and zone.** GitHub returns UTC, so a bare
   `iso.slice(0, 10)` is a day out for anyone far enough east or west.
 

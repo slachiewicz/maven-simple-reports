@@ -8,10 +8,10 @@ This is a **supporting project** (not an MCP server) that publishes reports and 
 non-archived `codehaus-plexus` and `mojohaus` repositories they build on.
 
 **Key outputs:**
-- A static **single-page dashboard** (`web/`) with two tabs: *Pull requests* (all open PRs, any author, with live build status) and *Branches* (stale-branch detection). Both go through the GitHub GraphQL API and **both require a token**. This replaces the previous Python-generated `dependabot-prs.html`.
+- A static **single-page dashboard** (`web/`). *Overview*, *Pull requests* (all open PRs, any author, with live build status) and *Branches* (stale-branch detection) go through the GitHub GraphQL API and **require a token**. *Components*, *Dependencies*, *Releases* and *Maven 4* read the published `estate.json` and need none.
 - Reports published to GitHub Pages from `main`. Branches and PRs build and test but deploy nowhere: Pages has a single site, and a branch deploy would overwrite it.
 
-Further Python-based reports may live under `scripts/` in the future.
+Python scripts under `scripts/` collect the component data (`estate.py`) and maintain and render the Maven 4 adoption registry (`registry_*.py`, `render_registry_report.py`).
 
 ## Commands
 
@@ -27,22 +27,22 @@ This builds the SPA (`cd web && npm ci && npm run build`) and copies `web/dist/`
 ```bash
 cd web
 npm install
-npm run dev          # http://localhost:5173/maven-simple-reports/dependabot-prs/
+npm run dev          # http://localhost:5173/
 npm run build        # production build into web/dist/
 npm run typecheck    # tsc -b --noEmit
-npm test             # vitest run — pure logic in src/lib/*.test.ts only
+npm test             # vitest run — src/**/*.test.{ts,tsx}
 ```
 
 See `web/README.adoc` for architecture, rate-limit handling, and roadmap.
 
 ### Testing the workflow
 
-The GitHub Actions workflow runs on push, PR, and manual dispatch (Actions → Publish → Run workflow). The previous hourly cron schedule has been removed — the SPA polls itself in the browser.
+`publish.yml` runs on every push and PR, daily on a schedule, and on manual dispatch (Actions → Publish → Run workflow). `registry.yml` updates the Maven 4 registry on its own schedule and on manual dispatch.
 
 ## Requirements
 
 - **Node.js 22.12+** and npm (for the SPA build)
-- **Python 3** and **GitHub CLI (`gh`)** — required by future Python-based report scripts under `scripts/`
+- **Python 3** and **GitHub CLI (`gh`)** — required by the Python scripts under `scripts/`
 
 ## Project Architecture
 
@@ -55,7 +55,7 @@ The GitHub Actions workflow runs on push, PR, and manual dispatch (Actions → P
 3. **`scripts/generate_report.sh`** — orchestrator. Builds the SPA and copies it into `public/dependabot-prs/`.
 4. **`.github/workflows/publish.yml`** — builds and tests the SPA on every push and PR, and publishes `public/` to GitHub Pages from `main` only.
 
-   The workflow no longer deploys to Netlify. `netlify/functions/` is still the OAuth backend and still deployed by whoever owns the Netlify site; CI just stopped pushing branch previews there.
+   CI does not deploy to Netlify. `netlify/functions/` is the OAuth backend, deployed by whoever owns the Netlify site.
 
 ### Directory layout
 
